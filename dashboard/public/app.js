@@ -106,7 +106,7 @@
   /* ---------- header ---------- */
   function renderHeader() {
     var d = state.data;
-    $("day").innerHTML = d.days.map(function (x) {
+    $("day").innerHTML = d.days.filter(function (x) { return !x.summary_only; }).map(function (x) {
       return '<option value="' + esc(x.date) + '">' + esc(fmtDate(x.date)) + "</option>";
     }).join("");
     $("day").value = state.day.date;
@@ -505,7 +505,8 @@
   }
 
   function pickDay(date) {
-    state.day = state.data.days.find(function (d) { return d.date === date; }) || state.data.days[state.data.days.length - 1];
+    var full = state.data.days.filter(function (d) { return !d.summary_only; });
+    state.day = full.find(function (d) { return d.date === date; }) || full[full.length - 1];
     var keys = state.day.scenarios.map(function (s) { return s.key; });
     if (keys.indexOf(state.scen) < 0) {
       var withTrades = state.day.scenarios.find(function (s) { return s.trades.length; });
@@ -545,13 +546,14 @@
     state.data = d;
     d.days.forEach(function (day) {
       for (var k in (day.candles || {})) day.candles[k] = unpack(day.candles[k]);
-      day.scenarios.forEach(addDerived);
+      if (!day.summary_only) day.scenarios.forEach(addDerived);
     });
     if (!d.days || !d.days.length) {
       document.querySelector("main").innerHTML = '<div class="card empty">No paper-trading days logged yet.</div>';
       return;
     }
-    pickDay(d.days[d.days.length - 1].date);
+    var full = d.days.filter(function (x) { return !x.summary_only; });
+    pickDay((full[full.length - 1] || d.days[d.days.length - 1]).date);
   }).catch(function (err) {
     document.querySelector("main").innerHTML = '<div class="card empty">Could not load data.json: ' + esc(err.message) + "</div>";
   });

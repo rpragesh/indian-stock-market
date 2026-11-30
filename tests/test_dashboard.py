@@ -69,6 +69,18 @@ class Dashboard(unittest.TestCase):
         self.assertNotIn("secret", json.dumps(d))
         self.assertNotIn("broker", day["limits"])
 
+    def test_older_days_keep_only_pnl(self):
+        for d in ("2026-11-26", "2026-11-27", "2026-11-30"):
+            nselib.write_json(nselib.path("log", d + ".json"), {
+                "schema": "nse-paper-log/1", "date": d, "mode": "replay",
+                "scenarios": {"x": {"target_rule": "3R", "net_pnl": 5, "charges": 1, "events": [],
+                                    "candidates": [{"symbol": "INFY", "setup": "flag", "check": "10:00"}],
+                                    "trades": [{"symbol": "INFY", "net_pnl": 5, "entry_price": 1}]}}})
+        days = build.build(full_days=2)["days"]
+        self.assertEqual([d.get("summary_only", False) for d in days], [True, False, False])
+        self.assertEqual(days[0]["scenarios"][0]["trades"], [{"symbol": "INFY", "net_pnl": 5}])
+        self.assertNotIn("candles", days[0])
+
     def test_candles_pack_round_trip(self):
         bars = [["09:15", 1096.3, 1097.0, 1082.3, 1087.9], ["09:20", 1087.8, 1087.8, 1080.2, 1081.5],
                 ["15:25", 165.05, 165.1, 165.0, 165.05]]

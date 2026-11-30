@@ -240,7 +240,15 @@ def slim(scenario):
     return scenario
 
 
-def build(today=None):
+def summary(day):
+    """An older day cut to what the P&L-by-day chart needs."""
+    return {"date": day["date"], "mode": day["mode"], "summary_only": True,
+            "scenarios": [{"key": x["key"], "label": x["label"], "net_pnl": x["net_pnl"], "charges": x["charges"],
+                           "trades": [{"symbol": t["symbol"], "net_pnl": t.get("net_pnl")} for t in x["trades"]]}
+                          for x in day["scenarios"]]}
+
+
+def build(today=None, full_days=2):
     cfg = nselib.read_json(nselib.path("config.json"), {}) or {}
     dates = set(os.path.basename(p)[:10] for p in glob.glob(nselib.path("log", "*.json")))
     dates |= set(os.path.basename(p) for p in glob.glob(nselib.path("runs", "*")) if os.path.isdir(p))
@@ -270,6 +278,8 @@ def build(today=None):
         day["scenarios"] = [slim(x) for x in day["scenarios"]]
         day["candles"] = day_candles(date, syms | {"NIFTY"})
         days.append(day)
+    if full_days:   # keep data.json small (a Vercel env var holds it): older days as P&L totals only
+        days = [summary(d) for d in days[:-full_days]] + days[-full_days:]
     return {"schema": "nse-dashboard/1",
             "built_at": (today or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "pipeline": PIPELINE, "days": days,
@@ -279,12 +289,17 @@ def build(today=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Build dashboard data.json from NSE_DIR.")
     ap.add_argument("--out", default=os.path.join(HERE, "public", "data.json"))
+    ap.add_argument("--full-days", type=int, default=2,
+                    help="most recent days kept in full; older ones keep only their P&L (0 = all in full)")
     a = ap.parse_args(argv)
-    data = build()
+    data = build(full_days=a.full_days)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as fh:
         json.dump(data, fh, separators=(",", ":"))
-    print("%s: %d day(s), %d bytes" % (a.out, len(data["days"]), os.path.getsize(a.out)))
+    size = os.path.getsize(a.out)
+    print("%s: %d day(s), %d bytes" % (a.out, len(data["days"]), size))
+    if size > 60000:
+        print("warning: over 60 KB; a Vercel env var set holds at most 64 KB. Use --full-days 1.")
     return 0
 
 

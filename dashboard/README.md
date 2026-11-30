@@ -43,9 +43,20 @@ cd dashboard/public && python3 -m http.server 8000   # open http://localhost:800
 
 ## Deploy
 
-The Vercel project `paper-trading-desk` serves `public/` as static files with
-Vercel Authentication on, so only your Vercel login can open it. To publish a
-new day, rebuild `data.json` and redeploy the four files in `public/`
-(`index.html`, `app.js`, `style.css`, `data.json`, plus `vercel.json`) with the
-Vercel connector's `create_deployment` (target `production`, project
-`paper-trading-desk`, no build step).
+Vercel project `paper-trading-desk` (team rprageshs-projects) builds from this
+repo with root directory `dashboard/`: `vercel-build.js` writes
+`public/data.json` from the project's `DASH_DATA` environment variable
+(type sensitive), so the paper-trading data never lands in this public repo.
+Vercel Authentication is on for every URL, so only your Vercel login opens it.
+
+To publish a new day:
+
+1. `NSE_DIR=/mnt/project-files/paper/nse python3 dashboard/build.py`
+   (keeps the last 2 days in full and older days as P&L only, so the data stays
+   under Vercel's 64 KB env limit; it warns when it gets close).
+2. Put the file's contents into `DASH_DATA` (Vercel connector:
+   `create_project_env` with `upsert: true`, or the dashboard's Settings >
+   Environment Variables).
+3. Redeploy production (`create_deployment` with the same git source, or
+   Redeploy in the Vercel dashboard). The build log prints the data's day
+   count and a short sha256 to check it against your local file.
