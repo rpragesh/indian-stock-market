@@ -49,12 +49,13 @@ from nselib import market  # noqa: E402
 DEFAULTS = {"target_delta": 0.55, "max_premium_stop_pct": 35, "target_r": 2.0, "min_days_to_expiry": 1,
             "max_loss_per_trade_inr": None,   # None: use the account's max_loss_per_trade_inr
             "max_spot_gap_pct": 0.3}          # option prices taken this far from the chart's last close are rough
-BULLISH = ("orb", "flag", "bounce")
-BEARISH = ("orb_down", "bear_flag", "fade")
+BULLISH = ("orb", "flag", "bounce", "bear_trap")
+BEARISH = ("orb_down", "bear_flag", "fade", "bull_trap")
 INDICES = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"}
 STATE_RANK = {"triggered": 0, "forming": 1}
 SETUP_NAME = {"orb": "opening-range breakout", "flag": "bull flag", "bounce": "oversold bounce",
-              "orb_down": "opening-range breakdown", "bear_flag": "bear flag", "fade": "overbought fade"}
+              "orb_down": "opening-range breakdown", "bear_flag": "bear flag", "fade": "overbought fade",
+              "bear_trap": "bear trap (failed breakdown)", "bull_trap": "bull trap (failed breakout)"}
 
 
 class Refused(Exception):

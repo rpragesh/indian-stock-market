@@ -2,7 +2,8 @@
 name: nse-entry
 description: >-
   Entry timer for NSE intraday setups. Watches one stock's setup (opening
-  range breakout, bull flag, oversold bounce, or a price level you name)
+  range breakout, bull flag, oversold bounce, bear trap, or a price level
+  you name)
   bar by bar on closed 5-minute candles, and says the moment it triggers,
   with the entry and the stop; or that it is still forming, has gone stale,
   has failed, or is too late in the day. Can replay any past day bar by bar.
@@ -10,7 +11,7 @@ description: >-
   user says "watch INFY for a breakout", "tell me when it breaks 812",
   "is it time to get in", "has it triggered", or after nse-scanner finds
   a forming setup.
-argument-hint: "SYMBOL [orb|flag|bounce|level PRICE]"
+argument-hint: "SYMBOL [orb|flag|bounce|bear_trap|level PRICE]"
 ---
 
 # nse-entry

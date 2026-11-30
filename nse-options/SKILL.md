@@ -3,8 +3,8 @@ name: nse-options
 description: >-
   Option-buying plans for NIFTY, BANKNIFTY and F&O stocks, on paper. Reads
   the underlying's chart for a bullish setup (breakout, bull flag, oversold
-  bounce: buy a call, CE) or a bearish one (breakdown, bear flag, overbought
-  fade: buy a put, PE), picks the liquid strike near 0.55 delta in the
+  bounce, bear trap: buy a call, CE) or a bearish one (breakdown, bear flag,
+  overbought fade, bull trap: buy a put, PE), picks the liquid strike near 0.55 delta in the
   nearest sensible expiry, and works out the entry, stop and target on the
   premium, the time decay to the flat-by time, and how many lots fit your
   max loss after charges. Never places orders. Use when the user asks

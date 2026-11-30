@@ -57,7 +57,7 @@ Needs Python 3.8 or newer. There is nothing to pip install.
 | `nse-risk` | PASS or BLOCK against your limits | ready |
 | `nse-exit` | Stop, target, and out before square-off | ready |
 | `nse-ticket` | An order ticket you place yourself in your broker's app | ready |
-| `nse-scanner` | Opening-range breakouts, flags and oversold bounces on NSE stocks | ready |
+| `nse-scanner` | Opening-range breakouts, flags, oversold bounces and bear traps on NSE stocks | ready |
 | `nse-entry` | Watches a setup bar by bar | ready |
 | `nse-timemachine` | Replays the trade 10,000 times from recent candles | ready |
 | `nse-alerts` | Price, stop, target and square-off reminders | ready |
@@ -65,6 +65,7 @@ Needs Python 3.8 or newer. There is nothing to pip install.
 | `nse-results` | Quarterly results: what changed QoQ and YoY | ready |
 | `nse-options` | Which CE or PE to buy for a setup, with entry, stop, target and lots on the premium (paper) | ready |
 | `nse-brief` | "Check the market": runs all of the above, ranks the top 10 intraday stocks and adds an F&O pick | ready |
+| `nse-trap` | Trap trading: bull and bear traps (failed breakouts of the opening range or yesterday's high/low), with a backtest after charges | ready |
 | `nse-insider` | Bulk and block deals, insider trades (SEBI PIT) and shareholding changes | ready |
 
 ## Check the market in one go
@@ -103,7 +104,7 @@ today's 5-minute candles through the Groww connector, saves them under
 `nse/candles/`, and runs:
 
 ```bash
-python3 nse-scanner/scan.py --write                          # ORB, flag and oversold-bounce hits
+python3 nse-scanner/scan.py --write                          # ORB, flag, oversold-bounce and bear-trap hits
 python3 nse-entry/entry.py watch --symbol INFY --setup orb --write
 python3 nse-exit/exit.py plan --from-entry --target 2.5R --write
 python3 nse-timemachine/timemachine.py                       # 10,000 replays and every past trigger, after charges
