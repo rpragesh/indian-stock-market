@@ -85,7 +85,9 @@ class Dashboard(unittest.TestCase):
         os.makedirs(nselib.path("runs", "2026-11-27"))   # a replay's runs are not read twice
         day = build.build()["days"][0]
         self.assertEqual([s["key"] for s in day["scenarios"]], ["whatif_3R"])
-        ev = day["scenarios"][0]["events"][0]
+        # the candidate's own log lines are left for the page to rebuild
+        self.assertEqual(day["scenarios"][0]["events"], [])
+        ev = build.norm_event(log["scenarios"]["whatif_3R"]["events"][0])
         self.assertEqual((ev["verdict"], ev["text"]), ("BLOCK", "BLOCK: reward:risk: 1.2 after charges"))
 
 

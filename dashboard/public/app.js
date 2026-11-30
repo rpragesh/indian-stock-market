@@ -61,6 +61,46 @@
     return out;
   }
 
+  function rs(x) { return x == null ? "-" : (x < 0 ? "-" : "") + "Rs " + Math.abs(x).toFixed(2); }
+
+  /* data.json leaves out the per-candidate log lines; write them back from each candidate. */
+  function addDerived(s) {
+    var have = {};
+    s.events.forEach(function (e) { have[e.time + "|" + e.symbol + "|" + e.step] = 1; });
+    var add = [];
+    s.candidates.forEach(function (c) {
+      var t = c.check, y = c.symbol;
+      var mk = function (skill, step, text, extra) {
+        if (have[t + "|" + y + "|" + step]) return;
+        var e = { time: t, skill: skill, step: step, symbol: y, text: text };
+        for (var k in extra || {}) e[k] = extra[k];
+        add.push(e);
+      };
+      mk("nse-scanner", "setup", c.setup + " " + (c.state || "") + ": " + (c.why || ""));
+      if (c.stop != null) mk("nse-exit", "plan", "buy above " + px(c.entry) + ", stop " + px(c.stop) + (c.stop_rule ? " (" + c.stop_rule + ")" : "") +
+        ", target " + (s.target_rule ? s.target_rule + " " : "") + px(c.target) + ", flat by " + (c.flat_by || ""));
+      if (c.qty != null) mk("nse-budget", "size", c.qty + " shares (" + rs(c.value) + "), loses " + rs(c.loss_at_stop) + " at stop, makes " +
+        rs(c.gain_at_target) + " at target after charges (" + (c.reward_risk_net || 0).toFixed(2) + ":1)");
+      if (c.replay) mk("nse-timemachine", "replay", "replayed " + c.replay.runs + " times: net profit in " + c.replay.p_net_profit + "%, average " +
+        rs(c.replay.expected_net) + (c.replay.p_target != null ? ", target first " + c.replay.p_target + "%, stop first " + c.replay.p_stop + "%" : ""));
+      if (c.verdict) mk("nse-risk", "verdict", c.verdict === "PASS" ? "PASS" : "BLOCK: " + (c.blocks || []).join("; "), { verdict: c.verdict });
+    });
+    var all = s.events.concat(add), order = {};
+    all.forEach(function (e, i) { order[e.time + "|" + e.symbol] = order[e.time + "|" + e.symbol] != null ? order[e.time + "|" + e.symbol] : i; });
+    var rank = { market_check: 0, setup: 1, plan: 2, size: 3, replay: 4, verdict: 5 };
+    s.events = all.map(function (e, i) { return [e, i]; }).sort(function (a, b) {
+      var A = a[0], B = b[0];
+      if (A.time !== B.time) return A.time < B.time ? -1 : 1;
+      var ra = A.symbol ? 1 : 0, rb = B.symbol ? 1 : 0;
+      if (ra !== rb) return ra - rb;
+      var ca = s.candidates.findIndex(function (c) { return c.check === A.time && c.symbol === A.symbol; });
+      var cb = s.candidates.findIndex(function (c) { return c.check === B.time && c.symbol === B.symbol; });
+      if (ca !== cb) return (ca < 0 ? 999 : ca) - (cb < 0 ? 999 : cb);
+      var sa = rank[A.step] != null ? rank[A.step] : 9, sb = rank[B.step] != null ? rank[B.step] : 9;
+      return sa - sb || a[1] - b[1];
+    }).map(function (x) { return x[0]; });
+  }
+
   function scen() { return state.day.scenarios.find(function (s) { return s.key === state.scen; }) || state.day.scenarios[0]; }
 
   /* ---------- header ---------- */
@@ -503,7 +543,10 @@
 
   fetch("data.json", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
     state.data = d;
-    d.days.forEach(function (day) { for (var k in (day.candles || {})) day.candles[k] = unpack(day.candles[k]); });
+    d.days.forEach(function (day) {
+      for (var k in (day.candles || {})) day.candles[k] = unpack(day.candles[k]);
+      day.scenarios.forEach(addDerived);
+    });
     if (!d.days || !d.days.length) {
       document.querySelector("main").innerHTML = '<div class="card empty">No paper-trading days logged yet.</div>';
       return;

@@ -221,6 +221,25 @@ def unpack(p):
     return out
 
 
+DERIVED = ("setup", "plan", "size", "replay", "verdict")
+KEEP = ("check", "symbol", "setup", "state", "why", "entry", "stop", "target", "flat_by", "stop_rule", "qty", "value",
+        "loss_at_stop", "gain_at_target", "reward_risk_net", "verdict", "blocks", "replay", "result", "news")
+
+
+def slim(scenario):
+    """Drop what the page can rebuild: per-candidate log lines (app.js writes them from the candidate)
+    and fields it never shows. Keeps data.json small enough to deploy through the Vercel connector."""
+    have = {(c.get("check"), c["symbol"]) for c in scenario["candidates"]}
+    scenario["events"] = [e for e in scenario["events"]
+                          if not (e["step"] in DERIVED and (e["time"], e["symbol"]) in have)]
+    scenario["candidates"] = [{k: c[k] for k in KEEP if k in c} for c in scenario["candidates"]]
+    for c in scenario["candidates"]:
+        if c.get("replay"):
+            c["replay"] = {k: c["replay"][k] for k in ("p_net_profit", "expected_net", "p_target", "p_stop", "runs")
+                           if k in c["replay"]}
+    return scenario
+
+
 def build(today=None):
     cfg = nselib.read_json(nselib.path("config.json"), {}) or {}
     dates = set(os.path.basename(p)[:10] for p in glob.glob(nselib.path("log", "*.json")))
@@ -248,6 +267,7 @@ def build(today=None):
             continue
         syms = {c["symbol"] for s in day["scenarios"] for c in s["candidates"]}
         syms |= {t["symbol"] for s in day["scenarios"] for t in s["trades"]}
+        day["scenarios"] = [slim(x) for x in day["scenarios"]]
         day["candles"] = day_candles(date, syms | {"NIFTY"})
         days.append(day)
     return {"schema": "nse-dashboard/1",
