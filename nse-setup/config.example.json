@@ -12,6 +12,7 @@
   "max_position_pct": 50,
   "cash_buffer_pct": 10,
   "min_reward_risk": 1.5,
+  "block_negative_replay": false,
   "require_stop": true,
   "min_day_turnover_inr": 100000000,
   "market_open": "09:15",
