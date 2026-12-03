@@ -210,12 +210,18 @@
       (c.blocks || []).forEach(function (b) { var k = blockKey(b); agg[k] = (agg[k] || 0) + 1; });
     });
     var skipped = s.events.filter(function (e) { return e.step === "skipped"; });
-    skipped.forEach(function (e) { var k = "skipped: no slot left"; agg[k] = (agg[k] || 0) + 1; });
+    var seen = {};
+    skipped.forEach(function (e) {   // count each stock once per reason
+      var k = /hit stop|before trigger/i.test(e.text) ? "skipped: failed before trigger" : "skipped: no slot left";
+      if (seen[k + e.symbol]) return;
+      seen[k + e.symbol] = 1; agg[k] = (agg[k] || 0) + 1;
+    });
     var rows = Object.keys(agg).sort(function (a, b) { return agg[b] - agg[a]; });
     var max = rows.length ? agg[rows[0]] : 1;
     var nice = {
       "reward:risk": "Reward:risk after charges under your minimum",
       "skipped: no slot left": "Passed, but skipped: open-position or trade limit reached",
+      "skipped: failed before trigger": "Hit its stop before it ever triggered (stocks)",
     };
     $("blocks").innerHTML = rows.length ? '<div class="bars">' + rows.map(function (k) {
       return '<div class="bar-row"><div><div class="lab">' + esc(nice[k] || k) + '</div><div class="bar-track"><div class="bar-fill" style="width:' +
