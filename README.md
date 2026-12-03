@@ -57,7 +57,8 @@ Needs Python 3.8 or newer. There is nothing to pip install.
 | `nse-risk` | PASS or BLOCK against your limits | ready |
 | `nse-exit` | Stop, target, and out before square-off | ready |
 | `nse-ticket` | An order ticket you place yourself in your broker's app | ready |
-| `nse-scanner` | Opening-range breakouts, flags and oversold bounces on NSE stocks | ready |
+| `nse-scanner` | Opening-range breakouts, flags, oversold bounces and order-block retests on NSE stocks | ready |
+| `nse-orderblock` | Order blocks, liquidity levels and an up/down bias, as a strategy with entry and exit rules and a backtest | ready (tested, does not pay yet) |
 | `nse-entry` | Watches a setup bar by bar | ready |
 | `nse-timemachine` | Replays the trade 10,000 times from recent candles | ready |
 | `nse-alerts` | Price, stop, target and square-off reminders | ready |
@@ -103,7 +104,7 @@ today's 5-minute candles through the Groww connector, saves them under
 `nse/candles/`, and runs:
 
 ```bash
-python3 nse-scanner/scan.py --write                          # ORB, flag and oversold-bounce hits
+python3 nse-scanner/scan.py --write                          # ORB, flag, oversold-bounce and order-block hits
 python3 nse-entry/entry.py watch --symbol INFY --setup orb --write
 python3 nse-exit/exit.py plan --from-entry --target 2.5R --write
 python3 nse-timemachine/timemachine.py                       # 10,000 replays and every past trigger, after charges

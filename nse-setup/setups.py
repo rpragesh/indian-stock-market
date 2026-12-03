@@ -1,4 +1,4 @@
-"""The three intraday setups, read from closed bars only. Shared by nse-scanner,
+"""The intraday setups, read from closed bars only. Shared by nse-scanner,
 nse-entry and nse-timemachine, so they all mean the same thing by a setup.
 
 Each detector takes today's CLOSED bars (oldest first) and returns None or a
@@ -26,6 +26,12 @@ DEFAULTS = {
     "rsi_len": 14,
     "rsi_oversold": 30,
     "bounce_lookback": 6,
+    "ob_impulse_bars": 3,     # order block: the move away must happen within this many bars ...
+    "ob_impulse_atr": 1.5,    # ... carry the close at least this many ATR(14) past the block's high ...
+    "ob_swing_bars": 6,       # ... and close above the highest high of this many bars before it (a break of structure)
+    "ob_volume_mult": 1.2,    # the impulse's biggest bar vs the average bar so far (the opening bar left out)
+    "ob_max_bars": 36,        # a block not retested within this many bars (3 hours of 5-minute bars) has expired
+    "ob_need_sweep": False,   # True: only blocks whose low first took out a liquidity level (see ob below)
 }
 
 
@@ -151,7 +157,150 @@ def bounce(today, p, tick, history=None):
     return None
 
 
-DETECTORS = {"orb": orb, "flag": flag, "bounce": bounce}
+# ---- order blocks and liquidity ---------------------------------------------
+# An order block is the last down bar before a strong move up that breaks the
+# recent swing high. The idea traders attach to it: large buyers filled there,
+# and price often comes back to that zone before carrying on. A liquidity
+# level is a price where stop orders cluster: yesterday's high and low, the
+# opening range, and today's swing highs and lows. A "sweep" is a dip through
+# such a level that closes back above it.
+#
+# These are our own mechanical definitions, written to be tested. Nobody
+# can see where big orders sit from 5-minute candles; the backtest is what
+# says whether the zone matters.
+
+
+def _swings(bars_, side, width=2):
+    """Prices of swing highs (side "h") or lows (side "l"): a bar beating `width` bars either side."""
+    out = []
+    for i in range(width, len(bars_) - width):
+        x = bars_[i][side]
+        near = bars_[i - width:i] + bars_[i + 1:i + 1 + width]
+        if (side == "h" and all(x > b["h"] for b in near)) or (side == "l" and all(x < b["l"] for b in near)):
+            out.append(x)
+    return out
+
+
+def liquidity(today, history=None, p=None):
+    """Liquidity levels known at the last closed bar: yesterday's high/low, the opening range, today's swings."""
+    p = p or DEFAULTS
+    prev_day = []
+    if history:
+        last_d = history[-1]["d"]
+        prev_day = [b for b in history if b["d"] == last_d]
+    end = _hm_add("09:15", int(p["or_minutes"]))
+    rng = [b for b in today if b["hm"] < end]
+    above, below = [], []
+    if prev_day:
+        above.append(("prev_high", max(b["h"] for b in prev_day)))
+        below.append(("prev_low", min(b["l"] for b in prev_day)))
+    if rng and len(today) > len(rng):
+        above.append(("or_high", max(b["h"] for b in rng)))
+        below.append(("or_low", min(b["l"] for b in rng)))
+    above += [("swing_high", x) for x in _swings(today, "h")]
+    below += [("swing_low", x) for x in _swings(today, "l")]
+    return {"highs": above, "lows": below}
+
+
+def _blocks(today, p, history):
+    """Bullish order blocks in today's closed bars, each found at the bar that confirms it."""
+    n_imp, swing = int(p["ob_impulse_bars"]), int(p["ob_swing_bars"])
+    out = []
+    for i in range(len(today) - 1):
+        b, nxt = today[i], today[i + 1]
+        if b["c"] >= b["o"] or nxt["c"] <= nxt["o"]:
+            continue                       # the LAST down bar, followed by an up bar
+        prior_hi = max(x["h"] for x in today[max(0, i - swing):i + 1])
+        atr_ = B.atr((history or [])[-30:] + today[:i + 1], 14)
+        for k in range(i + 1, min(len(today), i + 1 + n_imp)):
+            seg = today[i + 1:k + 1]
+            if any(x["c"] < b["l"] for x in seg):
+                break
+            if today[k]["c"] > prior_hi and today[k]["c"] - b["h"] >= p["ob_impulse_atr"] * atr_:
+                base = today[1:k + 1] or today[:1]
+                avg_v = sum(x["v"] for x in base) / len(base)
+                vol_x = max(x["v"] for x in seg) / avg_v if avg_v else None   # an index has no volume
+                if vol_x is not None and vol_x < p["ob_volume_mult"]:
+                    break
+                pools = liquidity(today[:i + 1], history, p)["lows"]
+                lo_bars = today[max(0, i - 2):i + 1]
+                swept = [(name, lvl) for name, lvl in pools
+                         if min(x["l"] for x in lo_bars) < lvl <= max(x["c"] for x in lo_bars + [today[k]])]
+                out.append({"i": i, "k": k, "lo": b["l"], "hi": b["h"], "bar": b["hm"],
+                            "confirmed": today[k]["hm"], "impulse_atr": round((today[k]["c"] - b["h"]) / atr_, 1),
+                            "volume_x": round(vol_x, 1) if vol_x is not None else None,
+                            "swept": max(swept, key=lambda s: s[1]) if swept else None})
+                break
+    return out
+
+
+def _walk_block(ob, today, p, tick):
+    """What happened to one block after it was confirmed: (state, trigger bar index, stop) ."""
+    touched, low_since = None, None
+    for j in range(ob["k"] + 1, len(today)):
+        b = today[j]
+        if b["c"] < ob["lo"]:
+            return "failed", j, None
+        if touched is None:
+            if j - ob["k"] > int(p["ob_max_bars"]):
+                return "expired", j, None
+            if b["l"] <= ob["hi"]:
+                touched, low_since = j, b["l"]
+        else:
+            low_since = min(low_since, b["l"])
+        if touched is not None and b["c"] > ob["hi"] and b["c"] > b["o"]:
+            return "triggered", j, nselib.to_tick(min(low_since, ob["lo"]) - tick, tick, "down")
+    return ("retesting" if touched is not None else "waiting"), None, None
+
+
+def order_block(today, p, tick, history=None):
+    """Order-block retest: price comes back into the last down bar before a strong move up, then closes back above it."""
+    if len(today) < 4:
+        return None
+    blocks = _blocks(today, p, history)
+    if p.get("ob_need_sweep"):
+        blocks = [ob for ob in blocks if ob["swept"]]
+    if not blocks:
+        return None
+    best = None
+    for ob in blocks:
+        state, j, stop = _walk_block(ob, today, p, tick)
+        rank = {"triggered": 0, "retesting": 1, "waiting": 1, "failed": 2, "expired": 3}[state]
+        key = (rank, -(j if j is not None else ob["k"]))
+        if best is None or key < best[0]:
+            best = (key, ob, state, j, stop)
+    _, ob, state, j, stop = best
+    if state == "expired":
+        return None
+    zone = [ob["lo"], ob["hi"]]
+    swept = ("; its low swept %s %.2f" % (ob["swept"][0], ob["swept"][1])) if ob["swept"] else ""
+    base = {"setup": "ob", "zone": zone, "ob_bar": ob["bar"], "confirmed": ob["confirmed"],
+            "impulse_atr": ob["impulse_atr"], "volume_x": ob["volume_x"],
+            "swept": ob["swept"][1] if ob["swept"] else None, "swept_level": ob["swept"][0] if ob["swept"] else None,
+            "stop_rule": "ob-low"}
+    desc = "order block %.2f to %.2f (the %s bar; move of %.1f ATR%s, broke structure at %s%s)" % (
+        ob["lo"], ob["hi"], ob["bar"], ob["impulse_atr"],
+        "" if ob["volume_x"] is None else ", volume %.1fx" % ob["volume_x"], ob["confirmed"], swept)
+    if state == "failed":
+        return dict(base, state="failed", trigger=None, entry=None, stop=None, bar=today[j]["hm"],
+                    why="%s; closed under it at %s" % (desc, today[j]["hm"]))
+    if state == "triggered":
+        entry = nselib.to_tick(today[j]["c"], tick, "nearest")
+        above = [lvl for _, lvl in liquidity(today[:j + 1], history, p)["highs"] if lvl > entry]
+        age = len(today) - 1 - j
+        return dict(base, state="triggered" if age < int(p["fresh_bars"]) else "stale",
+                    trigger=nselib.to_tick(ob["hi"], tick, "up"), entry=entry, stop=stop, bar=today[j]["hm"],
+                    bars_ago=age, liquidity_target=min(above) if above else None,
+                    why="%s; retested and closed %.2f back above it at %s%s" % (
+                        desc, today[j]["c"], today[j]["hm"],
+                        "; next liquidity above %.2f" % min(above) if above else ""))
+    return dict(base, state="forming", trigger=nselib.to_tick(ob["hi"] + tick, tick, "up"), entry=None,
+                stop=nselib.to_tick(ob["lo"] - tick, tick, "down"), bar=today[-1]["hm"],
+                why="%s; %s" % (desc, "price is in the zone, waiting for a close above %.2f" % ob["hi"]
+                                if state == "retesting" else "waiting for price to come back to it"))
+
+
+DETECTORS = {"orb": orb, "flag": flag, "bounce": bounce, "ob": order_block}
 
 # ---- bearish setups, for put (PE) ideas only ----------------------------------
 # The cash-equity skills are long only. A put buyer wants the opposite
@@ -159,7 +308,7 @@ DETECTORS = {"orb": orb, "flag": flag, "bounce": bounce}
 # every price p becomes K/p, which turns rises into falls and highs into lows
 # while keeping percentage moves about the same. The answer is mapped back.
 
-BEAR_OF = {"orb_down": "orb", "bear_flag": "flag", "fade": "bounce"}
+BEAR_OF = {"orb_down": "orb", "bear_flag": "flag", "fade": "bounce", "ob_down": "ob"}
 
 
 def _mirror_bars(bars_, k):
@@ -196,6 +345,19 @@ def _bear(name, today, p, tick, history=None):
         out["why"] = "fall %.2f to %.2f (%.1f%%), then a short bounce%s" % (
             top, bottom, (top - bottom) / top * 100,
             "; closed %.2f under the bounce's low" % out["entry"] if r["state"] == "triggered" else " so far")
+    elif name == "ob_down":
+        z = [k / r["zone"][1], k / r["zone"][0]]
+        out["zone"] = z
+        for key in ("ob_bar", "confirmed", "impulse_atr", "volume_x", "swept_level"):
+            out[key] = r.get(key)
+        out["swept"] = back(r.get("swept"), "nearest")
+        out["liquidity_target"] = back(r.get("liquidity_target"), "nearest")
+        tail = {"failed": "closed over it at %s" % r["bar"],
+                "forming": "waiting for price to come back up to it, then a close under %.2f" % z[0],
+                }.get(r["state"], "retested and closed %.2f back under it at %s" % (out["entry"] or 0, r["bar"]))
+        out["why"] = "bearish order block %.2f to %.2f (the last up bar before a strong fall, %s ATR)%s; %s" % (
+            z[0], z[1], r.get("impulse_atr"),
+            "; its high swept %s %.2f" % (r["swept_level"], out["swept"]) if out["swept"] else "", tail)
     else:  # fade
         closes = [b["c"] for b in (history or [])] + [b["c"] for b in today]
         rsi_now = B.rsi(closes, int(p["rsi_len"]))
@@ -217,12 +379,17 @@ def bear_flag(today, p, tick, history=None):
     return _bear("bear_flag", today, p, tick, history)
 
 
+def ob_down(today, p, tick, history=None):
+    """Bearish order block: price rallies back into the last up bar before a strong fall, then closes back under it."""
+    return _bear("ob_down", today, p, tick, history)
+
+
 def fade(today, p, tick, history=None):
     """Overbought fade: RSI over 70 in the last few bars, then a close under the prior bar's low."""
     return _bear("fade", today, p, tick, history)
 
 
-BEAR_DETECTORS = {"orb_down": orb_down, "bear_flag": bear_flag, "fade": fade}
+BEAR_DETECTORS = {"orb_down": orb_down, "bear_flag": bear_flag, "fade": fade, "ob_down": ob_down}
 
 
 def detect(today, p, tick, history=None, which=None, bearish=False):
@@ -234,3 +401,73 @@ def detect(today, p, tick, history=None, which=None, bearish=False):
         if r:
             out.append(r)
     return out
+
+
+# ---- market direction from order blocks and liquidity --------------------------
+
+def _last_break(today, p, history):
+    """The most recent structure break today: ("up", bar) from a bullish block, ("down", bar) from a bearish one."""
+    k = today[0]["o"] ** 2
+    ups = _blocks(today, p, history)
+    downs = _blocks(_mirror_bars(today, k), p, _mirror_bars(history or [], k))
+    last_up = max((b["k"] for b in ups), default=-1)
+    last_dn = max((b["k"] for b in downs), default=-1)
+    if last_up < 0 and last_dn < 0:
+        return None, None
+    return ("up", today[last_up]["hm"]) if last_up >= last_dn else ("down", today[last_dn]["hm"])
+
+
+def _last_sweep(today, history, p, within=12):
+    """Did price run yesterday's high or low (or the opening range) and close back inside in the last `within` bars?
+    The latest one wins."""
+    lv = liquidity(today, history, p)
+    hi_lv = [x for x in lv["highs"] if x[0] in ("prev_high", "or_high")]
+    lo_lv = [x for x in lv["lows"] if x[0] in ("prev_low", "or_low")]
+    found = None
+    for j, b in enumerate(today):
+        if j < len(today) - within:
+            continue
+        for name, x in lo_lv:
+            if name == "or_low" and b["hm"] < _hm_add("09:15", int(p["or_minutes"])):
+                continue
+            if b["l"] < x < b["c"]:
+                found = ("up", name, x, b["hm"])
+        for name, x in hi_lv:
+            if name == "or_high" and b["hm"] < _hm_add("09:15", int(p["or_minutes"])):
+                continue
+            if b["h"] > x > b["c"]:
+                found = ("down", name, x, b["hm"])
+    return found
+
+
+def bias(today, p, history=None):
+    """Up, down or neutral for the rest of the session, read from closed bars only.
+
+    Three votes: the latest structure break (a bullish or bearish order block),
+    which side of VWAP price is on, and the latest liquidity sweep (a run of
+    yesterday's high/low or the opening range that closed back inside, in
+    the last hour). The direction is the side with more votes; it is "strong"
+    when two or more agree and none disagree.
+    """
+    if len(today) < 4:
+        return {"direction": "neutral", "strong": False, "score": 0, "votes": [],
+                "why": "too early: fewer than 4 closed bars"}
+    votes = []
+    brk, at = _last_break(today, p, history)
+    if brk:
+        votes.append((1 if brk == "up" else -1, "structure broke %s at %s" % (brk, at)))
+    vw = B.vwap(today) if sum(b["v"] for b in today) else sum((b["h"] + b["l"] + b["c"]) / 3.0 for b in today) / len(today)
+    last = today[-1]["c"]
+    if abs(last - vw) / vw > 0.0005:
+        votes.append((1 if last > vw else -1, "price %.2f %s VWAP %.2f" % (last, "above" if last > vw else "below", vw)))
+    sw = _last_sweep(today, history, p)
+    if sw:
+        votes.append((1 if sw[0] == "up" else -1, "swept %s %.2f at %s and closed back %s" % (
+            sw[1], sw[2], sw[3], "above" if sw[0] == "up" else "below")))
+    ups = sum(1 for v, _ in votes if v > 0)
+    downs = sum(1 for v, _ in votes if v < 0)
+    score = ups - downs
+    direction = "up" if score > 0 else "down" if score < 0 else "neutral"
+    strong = (ups >= 2 and not downs) or (downs >= 2 and not ups)
+    return {"direction": direction, "strong": strong, "score": score, "votes": [w for _, w in votes],
+            "why": "; ".join(w for _, w in votes) or "no structure break, sweep or clear VWAP side yet"}

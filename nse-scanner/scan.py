@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""nse-scanner: scan saved NSE candles for opening-range breakouts, bull flags and oversold bounces.
+"""nse-scanner: scan saved NSE candles for opening-range breakouts, bull flags, oversold bounces and order-block retests.
 
 Claude saves each candidate's intraday candles (from the broker connector)
 to nse/candles/SYMBOL.json or SYMBOL.csv; this reads them all.
@@ -25,7 +25,7 @@ import setups as S  # noqa: E402
 from nselib import market  # noqa: E402
 
 RANK = {"triggered": 0, "forming": 1, "stale": 2, "failed": 3}
-SETUP_RANK = {"orb": 0, "flag": 1, "bounce": 2}
+SETUP_RANK = {"orb": 0, "flag": 1, "bounce": 2, "ob": 3}
 
 
 def symbol_of(path):
@@ -115,7 +115,7 @@ def main(argv=None):
     ap.add_argument("--dir", default=None, help="candle folder (default nse/candles)")
     ap.add_argument("--date", help="YYYY-MM-DD (default: today IST, or the latest date in the files)")
     ap.add_argument("--at", help="HH:MM: only bars closed by then (default: now while the market is open)")
-    ap.add_argument("--setups", help="comma list of orb,flag,bounce (default all)")
+    ap.add_argument("--setups", help="comma list of orb,flag,bounce,ob (default all)")
     ap.add_argument("--now", help='"YYYY-MM-DD HH:MM" IST')
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--json", action="store_true")
