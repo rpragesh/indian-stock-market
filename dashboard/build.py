@@ -240,6 +240,31 @@ def slim(scenario):
     return scenario
 
 
+def live_from_log(live, log):
+    """A live day log (no scenarios) carries the trades, P&L and clock; the runs carry the checks."""
+    if log.get("trades") is not None:
+        live["trades"] = [dict(t, status="closed" if t.get("exit_price") is not None else "open")
+                          for t in log["trades"]]
+    if log.get("candidates") and not live["candidates"]:
+        live["candidates"] = log["candidates"]
+    for c in live["candidates"]:   # outcome on each candidate, from the trades
+        t = next((t for t in live["trades"] if t["symbol"] == c["symbol"] and t.get("check") == c.get("check")), None)
+        if t and "result" not in c:
+            c["result"] = {"outcome": "filled" if t.get("exit_price") is not None else "open",
+                           "entry_time": t.get("entry_time"), "entry_price": t.get("entry_price"),
+                           "exit_time": t.get("exit_time"), "exit_price": t.get("exit_price"),
+                           "exit_reason": t.get("exit_reason"), "net_pnl": t.get("net_pnl")}
+    closed = [t for t in live["trades"] if t.get("net_pnl") is not None]
+    live["net_pnl"] = log.get("realized_net", round(sum(t["net_pnl"] for t in closed), 2))
+    live["charges"] = round(sum(t.get("charges") or 0 for t in closed), 2)
+    live["open_mtm_net"] = log.get("open_mtm_net")
+    live["as_of"] = log.get("as_of")
+    if log.get("target_rule"):
+        live["target_rule"] = log["target_rule"]
+        live["label"] = "Paper run (%s target)" % log["target_rule"]
+    return live
+
+
 def summary(day):
     """An older day cut to what the P&L-by-day chart needs."""
     return {"date": day["date"], "mode": day["mode"], "summary_only": True,
@@ -269,6 +294,8 @@ def build(today=None, full_days=2):
         # a replay's day log already holds its runs; a live day's runs are read as they come in
         if os.path.isdir(rd) and not (day["scenarios"] and day["mode"] == "replay"):
             live = scenario_from_runs(date, rd)
+            if log and log.get("schema") == "nse-paper-log/1" and not log.get("scenarios"):
+                live_from_log(live, log)
             if live["checks"] or live["events"] or live["trades"]:
                 day["scenarios"].insert(0, live)
         if not day["scenarios"]:

@@ -81,6 +81,19 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(days[0]["scenarios"][0]["trades"], [{"symbol": "INFY", "net_pnl": 5}])
         self.assertNotIn("candles", days[0])
 
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_seal_round_trip(self):
+        seal = load("dashboard", "seal")
+        src, out, key = (os.path.join(self.dir, n) for n in ("d.json", "d.enc", "key"))
+        with open(src, "w") as fh:
+            fh.write('{"days":[]}')
+        with open(key, "w") as fh:
+            fh.write("k" * 64 + "\n")
+        seal.seal(src, out, key)
+        with open(out, "rb") as fh:
+            self.assertTrue(fh.read(8) == b"Salted__")
+        self.assertEqual(seal.unseal(out, key), b'{"days":[]}')
+
     def test_candles_pack_round_trip(self):
         bars = [["09:15", 1096.3, 1097.0, 1082.3, 1087.9], ["09:20", 1087.8, 1087.8, 1080.2, 1081.5],
                 ["15:25", 165.05, 165.1, 165.0, 165.05]]

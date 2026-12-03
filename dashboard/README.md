@@ -44,19 +44,23 @@ cd dashboard/public && python3 -m http.server 8000   # open http://localhost:800
 ## Deploy
 
 Vercel project `paper-trading-desk` (team rprageshs-projects) builds from this
-repo with root directory `dashboard/`: `vercel-build.js` writes
-`public/data.json` from the project's `DASH_DATA` environment variable
-(type sensitive), so the paper-trading data never lands in this public repo.
-Vercel Authentication is on for every URL, so only your Vercel login opens it.
+repo with root directory `dashboard/` and Vercel Authentication on every URL,
+so only your Vercel login opens it.
 
-To publish a new day:
+The repo is public, so the data goes in only encrypted: `seal.py` gzips
+`public/data.json` and encrypts it (AES-256, openssl with PBKDF2) into
+`dashboard/data.enc`. The key is kept outside the repo and in the project's
+sensitive `DASH_KEY` env var; `vercel-build.js` decrypts it at build time.
 
-1. `NSE_DIR=/mnt/project-files/paper/nse python3 dashboard/build.py`
-   (keeps the last 2 days in full and older days as P&L only, so the data stays
-   under Vercel's 64 KB env limit; it warns when it gets close).
-2. Put the file's contents into `DASH_DATA` (Vercel connector:
-   `create_project_env` with `upsert: true`, or the dashboard's Settings >
-   Environment Variables).
-3. Redeploy production (`create_deployment` with the same git source, or
-   Redeploy in the Vercel dashboard). The build log prints the data's day
-   count and a short sha256 to check it against your local file.
+To publish (after every market check during a live run):
+
+```bash
+NSE_DIR=/mnt/project-files/paper/nse python3 dashboard/build.py --full-days 0
+python3 dashboard/seal.py --key-file /path/to/dash-key
+git add dashboard/data.enc && git commit -m "Dashboard data HH:MM" && git push
+```
+
+then redeploy production from that commit (Vercel connector `create_deployment`
+with the git source). The build log prints the data's day count, build time and
+a short sha256 that `seal.py` also prints. An open page picks up the new data
+within a minute without a reload.

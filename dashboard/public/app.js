@@ -122,7 +122,8 @@
       return '<button role="tab" data-k="' + esc(s.key) + '" aria-selected="' + (s.key === state.scen) + '">' + esc(s.label) + "</button>";
     }).join("");
     $("scen").style.display = day.scenarios.length > 1 ? "" : "none";
-    var m = day.mode === "replay" ? "Replay of real candles" : day.mode === "live" ? "Live paper run" : "Paper";
+    var sc = scen();
+    var m = day.mode === "replay" ? "Replay of real candles" : day.mode === "live" ? "● Live paper run" + (sc.as_of ? ", as of " + sc.as_of + " IST" : "") : "Paper";
     $("mode").textContent = m + " · ₹" + Number(day.capital || 0).toLocaleString("en-IN") + " capital";
   }
 
@@ -135,7 +136,9 @@
     var wins = closed.filter(function (t) { return t.net_pnl > 0; }).length;
     var cap = state.day.capital || 0;
     var k = [
-      { k: "Net P&L after charges", v: inr(s.net_pnl, true), c: cls(s.net_pnl), d: cap ? ((s.net_pnl / cap) * 100).toFixed(2) + "% of capital" : "" },
+      s.open_mtm_net != null ?
+        { k: "Booked P&L after charges", v: inr(s.net_pnl, true), c: cls(s.net_pnl), d: "open now " + inr(s.open_mtm_net, true) + " (if sold at last price)" } :
+        { k: "Net P&L after charges", v: inr(s.net_pnl, true), c: cls(s.net_pnl), d: cap ? ((s.net_pnl / cap) * 100).toFixed(2) + "% of capital" : "" },
       { k: "Charges paid", v: inr(s.charges), d: "brokerage, STT, GST, stamp, fees" },
       { k: "Paper trades", v: s.trades.length, d: closed.length ? wins + " won, " + (closed.length - wins) + " lost" : "none taken" },
       { k: "Market checks", v: s.checks.length, d: s.checks.map(function (c) { return c.time; }).join(", ") || "–" },
@@ -403,9 +406,11 @@
     } else {
       $("trades").innerHTML = s.trades.map(function (t) {
         return '<div class="trade"><div class="h">' + esc(t.symbol) + ' <span class="muted">' + esc(SETUP[t.setup] || t.setup || "") + "</span></div>" +
-          '<div class="p ' + cls(t.net_pnl) + '">' + (t.net_pnl != null ? inr(t.net_pnl, true) : "open") + "</div>" +
+          '<div class="p ' + cls(t.net_pnl != null ? t.net_pnl : t.open_mtm_net) + '">' + (t.net_pnl != null ? inr(t.net_pnl, true) :
+            t.open_mtm_net != null ? inr(t.open_mtm_net, true) + ' <span class="muted" style="font-size:12px;font-weight:500">open</span>' : "open") + "</div>" +
           '<div class="m">' + esc(t.qty) + " shares · in " + esc(t.entry_time) + " @ " + px(t.entry_price) +
-          (t.exit_price != null ? " · out " + esc(t.exit_time) + " @ " + px(t.exit_price) + " (" + esc(exitName(t.exit_reason)) + ")" : "") +
+          (t.exit_price != null ? " · out " + esc(t.exit_time) + " @ " + px(t.exit_price) + " (" + esc(exitName(t.exit_reason)) + ")" :
+            t.ltp != null ? " · last " + px(t.ltp) + ", still open" : " · still open") +
           " · stop " + px(t.stop) + ", target " + px(t.target) +
           (t.charges != null ? " · gross " + inr(t.gross_pnl, true) + ", charges " + inr(t.charges) : "") + "</div></div>";
       }).join("");
@@ -505,6 +510,7 @@
   }
 
   function pickDay(date) {
+    var prev = state.day ? state.day.date : null;
     var full = state.data.days.filter(function (d) { return !d.summary_only; });
     state.day = full.find(function (d) { return d.date === date; }) || full[full.length - 1];
     var keys = state.day.scenarios.map(function (s) { return s.key; });
@@ -512,7 +518,8 @@
       var withTrades = state.day.scenarios.find(function (s) { return s.trades.length; });
       state.scen = keys.indexOf("live") >= 0 ? "live" : (withTrades || state.day.scenarios[0]).key;
     }
-    state.pick = null; state.sym = null;
+    state.pick = null;
+    if (prev !== state.day.date) state.sym = null;   // a refresh of the same day keeps the chart on its stock
     renderHeader(); renderAll();
   }
 
@@ -542,7 +549,10 @@
   var rt;
   window.addEventListener("resize", function () { clearTimeout(rt); rt = setTimeout(function () { if (state.day) { renderChart(); renderPnl(); } }, 150); });
 
-  fetch("data.json", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+  function load(first) {
+  return fetch("data.json", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+    if (!first && state.data && d.built_at === state.data.built_at) return;
+    var keep = state.day ? state.day.date : null;
     state.data = d;
     d.days.forEach(function (day) {
       for (var k in (day.candles || {})) day.candles[k] = unpack(day.candles[k]);
@@ -553,8 +563,13 @@
       return;
     }
     var full = d.days.filter(function (x) { return !x.summary_only; });
-    pickDay((full[full.length - 1] || d.days[d.days.length - 1]).date);
+    var last = (full[full.length - 1] || d.days[d.days.length - 1]).date;
+    pickDay(first || !keep ? last : keep);
   }).catch(function (err) {
-    document.querySelector("main").innerHTML = '<div class="card empty">Could not load data.json: ' + esc(err.message) + "</div>";
+    if (first) document.querySelector("main").innerHTML = '<div class="card empty">Could not load data.json: ' + esc(err.message) + "</div>";
   });
+  }
+  load(true);
+  // during a live run the page is republished after every market check; pick that up without a reload
+  setInterval(function () { if (document.visibilityState === "visible") load(false); }, 60000);
 })();
