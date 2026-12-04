@@ -27,7 +27,7 @@ python3 "${CLAUDE_SKILL_DIR}/brief.py" --top 5 --no-news --json
 ## What it runs, in order
 
 1. **nse-scanner**: every stock in `nse/candles/` for opening-range
-   breakouts, bull flags and oversold bounces. Triggered and forming ones go on.
+   breakouts, bull flags, oversold bounces and bear traps. Triggered and forming ones go on.
 2. **nse-exit**: entry, stop (range midpoint for a breakout, the setup's
    own stop otherwise), a 2R target and the flat-by time.
 3. **nse-budget**: shares, so the loss at the stop after charges stays
@@ -43,6 +43,9 @@ The score is fixed, not judgement: triggered (30) beats forming (20); plus
 3 per point of net reward:risk (up to 4); plus 2 for breakout volume, 1 for
 trading over VWAP, 3 for a positive replay (minus 3 for a negative one);
 minus 10 for a BLOCK and 2 for a big filing today.
+
+With `block_negative_replay: true` in config, a pick whose replay averages a
+net loss is a BLOCK too, with the replay average given as the reason.
 
 ## Steps
 

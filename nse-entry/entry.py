@@ -25,7 +25,7 @@ import nselib  # noqa: E402
 import setups as S  # noqa: E402
 from nselib import market  # noqa: E402
 
-SETUPS = ("orb", "flag", "bounce", "ob", "level")
+SETUPS = ("orb", "flag", "bounce", "bear_trap", "ob", "level")
 
 
 def candle_file(symbol, folder=None):

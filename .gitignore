@@ -3,3 +3,4 @@ nse/
 __pycache__/
 *.pyc
 .DS_Store
+dashboard/public/data.json

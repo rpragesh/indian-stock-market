@@ -53,6 +53,7 @@ tm = _load("nse-timemachine", "timemachine")
 opt = _load("nse-options", "options")
 news = _load("nse-news", "news")
 import feeds  # noqa: E402
+import runlog  # noqa: E402
 
 STATE_POINTS = {"triggered": 30, "forming": 20}
 
@@ -125,6 +126,11 @@ def plan_hit(cfg, h, now, journal, bars_, target, runs):
                              "past_fired": (t.get("history_summary") or {}).get("fired")}
         except ValueError as e:
             row["replay_note"] = str(e)
+    rp = row.get("replay")
+    if cfg.get("block_negative_replay") and rp and rp["expected_net"] < 0:
+        row["verdict"] = "BLOCK"
+        row["blocks"] = list(row["blocks"]) + [
+            "replay: average net %s over %d past runs, below zero" % (_inr(rp["expected_net"]), rp["runs"])]
     return row
 
 
@@ -286,7 +292,8 @@ def main(argv=None):
     ap.add_argument("--runs", type=int, default=2000, help="time-machine runs per stock with enough history (0 = off)")
     ap.add_argument("--no-news", action="store_true")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--write", action="store_true", help="also save nse/brief.json")
+    ap.add_argument("--write", action="store_true",
+                    help="also save nse/brief.json, a copy in nse/runs/DATE/HHMM-brief.json and its steps in events.jsonl")
     a = ap.parse_args(argv)
     cfg = nselib.config()
     if a.date and a.at:
@@ -297,6 +304,7 @@ def main(argv=None):
     b = run(cfg, date, a.at, now, a.top, a.target, a.runs, not a.no_news)
     if a.write:
         nselib.write_json(nselib.path("brief.json"), b)
+        runlog.save_brief(b, a.target)
     print(json.dumps(b, indent=2, default=str) if a.json else describe(b))
     return 0
 

@@ -57,7 +57,7 @@ Needs Python 3.8 or newer. There is nothing to pip install.
 | `nse-risk` | PASS or BLOCK against your limits | ready |
 | `nse-exit` | Stop, target, and out before square-off | ready |
 | `nse-ticket` | An order ticket you place yourself in your broker's app | ready |
-| `nse-scanner` | Opening-range breakouts, flags, oversold bounces and order-block retests on NSE stocks | ready |
+| `nse-scanner` | Opening-range breakouts, flags, oversold bounces, bear traps and order-block retests on NSE stocks | ready |
 | `nse-orderblock` | Order blocks, liquidity levels and an up/down bias, as a strategy with entry and exit rules and a backtest | ready (tested, does not pay yet) |
 | `nse-entry` | Watches a setup bar by bar | ready |
 | `nse-timemachine` | Replays the trade 10,000 times from recent candles | ready |
@@ -66,6 +66,7 @@ Needs Python 3.8 or newer. There is nothing to pip install.
 | `nse-results` | Quarterly results: what changed QoQ and YoY | ready |
 | `nse-options` | Which CE or PE to buy for a setup, with entry, stop, target and lots on the premium (paper) | ready |
 | `nse-brief` | "Check the market": runs all of the above, ranks the top 10 intraday stocks and adds an F&O pick | ready |
+| `nse-trap` | Trap trading: bull and bear traps (failed breakouts of the opening range or yesterday's high/low), with a backtest after charges | ready |
 | `nse-insider` | Bulk and block deals, insider trades (SEBI PIT) and shareholding changes | ready |
 
 ## Check the market in one go
@@ -104,7 +105,7 @@ today's 5-minute candles through the Groww connector, saves them under
 `nse/candles/`, and runs:
 
 ```bash
-python3 nse-scanner/scan.py --write                          # ORB, flag, oversold-bounce and order-block hits
+python3 nse-scanner/scan.py --write                          # ORB, flag, oversold-bounce, bear-trap and order-block hits
 python3 nse-entry/entry.py watch --symbol INFY --setup orb --write
 python3 nse-exit/exit.py plan --from-entry --target 2.5R --write
 python3 nse-timemachine/timemachine.py                       # 10,000 replays and every past trigger, after charges
@@ -137,6 +138,14 @@ python3 nse-setup/charges.py --buy 1000 --qty 50 --breakeven  # the exit price t
 Your settings and trade files live in an `nse/` folder in your project.
 Start with `cp nse-setup/config.example.json nse/config.json`, or ask Claude
 to "set up nse".
+
+## See what happened: the dashboard
+
+[`dashboard/`](dashboard/README.md) is a private web page (deployed on Vercel)
+that shows a paper-trading day step by step: which skills ran, the strategy
+behind each pick, every PASS/BLOCK and why, the chart with entry, stop and
+target, and net P&L after charges. `brief.py --write` and
+`nse-setup/runlog.py` write the logs it reads.
 
 ## Tests
 

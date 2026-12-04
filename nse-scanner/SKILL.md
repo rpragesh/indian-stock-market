@@ -4,21 +4,21 @@ description: >-
   Chart scanner for NSE stocks. Narrows the market with the broker
   connector's screeners and movers lists (Groww: technical screener, top
   gainers, volume shockers, intraday favourites), fetches today's 5-minute
-  candles for the shortlist, and scans them for four intraday setups:
-  opening-range breakouts (with volume), bull flags, oversold bounces and
-  order-block retests.
+  candles for the shortlist, and scans them for five intraday setups:
+  opening-range breakouts (with volume), bull flags, oversold bounces,
+  bear traps (failed breakdowns) and order-block retests.
   Says for each whether it is forming, triggered, stale or failed, with the
   trigger, entry and stop, and the next command to plan it. Skips thin
   stocks and your blocked list. Never places orders. Use when the user says
   "scan the market", "find setups", "any breakouts", "what's moving",
   "opening range breakouts today", "oversold stocks", "order blocks", or
   "find me a trade".
-argument-hint: "[orb|flag|bounce|ob] [--at HH:MM]"
+argument-hint: "[orb|flag|bounce|bear_trap|ob] [--at HH:MM]"
 ---
 
 # nse-scanner
 
-Finds stocks whose bars match one of four mechanical setups. A hit is a
+Finds stocks whose bars match one of five mechanical setups. A hit is a
 pattern match, not a recommendation.
 
 `${CLAUDE_SKILL_DIR}` below is this skill's folder. It uses `nse-setup`'s
@@ -37,7 +37,11 @@ python3 "${CLAUDE_SKILL_DIR}/scan.py" --date 2026-11-26 --at 14:10   # replay a 
 | `orb` opening-range breakout | inside the first 15 minutes' range (09:15 to 09:30) | a 5-minute close above the range high; volume over 1.5x the average bar is flagged as strong, under it as weak | range midpoint (`or-mid`) |
 | `flag` bull flag | a rise of 1%+ within 8 bars, then 2 to 10 bars that give back at most half of it | a close above the flag's high | under the flag's low |
 | `bounce` oversold bounce | RSI(14) under 30 | after RSI under 30 in the last 6 bars, a close above the prior bar's high | under the low of the last 6 bars |
+| `bear_trap` failed breakdown | a close under the opening-range low or yesterday's low | a close back above that level within 3 bars (a break on light volume is flagged as the stronger trap) | under the lowest low since the break (`trap-low`) |
 | `ob` order-block retest | the last down bar before a move of 1.5x ATR that broke the recent high (the block), waiting for price to come back | price dips into the block, then an up bar closes back above it | a tick under the block (or the retest's low) (`ob-low`) |
+
+Bull traps (failed breakouts) are bearish, so they are not cash setups
+here: see `nse-trap` and `nse-options`.
 
 The order block comes with liquidity levels (yesterday's high and low, the
 opening range, swing highs and lows), an up/down bias and its own
