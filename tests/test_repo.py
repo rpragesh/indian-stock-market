@@ -5,7 +5,7 @@ import unittest
 
 from _load import ROOT
 
-READY = ["nse-alerts", "nse-brief", "nse-budget", "nse-entry", "nse-exit", "nse-insider", "nse-news", "nse-options",
+READY = ["nse-alerts", "nse-backtest", "nse-brief", "nse-budget", "nse-entry", "nse-exit", "nse-insider", "nse-news", "nse-options",
          "nse-orderblock",
          "nse-results", "nse-risk", "nse-scanner", "nse-setup", "nse-ticket", "nse-timemachine", "nse-trap"]
 # words that would mean a skill calls an order tool
