@@ -27,7 +27,7 @@ python3 "${CLAUDE_SKILL_DIR}/brief.py" --top 5 --no-news --json
 ## What it runs, in order
 
 1. **nse-scanner**: every stock in `nse/candles/` for opening-range
-   breakouts, bull flags and oversold bounces. Triggered and forming ones go on.
+   breakouts, bull flags, oversold bounces and bear traps. Triggered and forming ones go on.
 2. **nse-exit**: entry, stop (range midpoint for a breakout, the setup's
    own stop otherwise), a 2R target and the flat-by time.
 3. **nse-budget**: shares, so the loss at the stop after charges stays
