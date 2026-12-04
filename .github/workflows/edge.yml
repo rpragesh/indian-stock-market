@@ -1,0 +1,35 @@
+name: edge-report
+# Downloads NSE candles and runs the nse-backtest edge report. Analysis only: no orders, no secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-m90lja]
+    paths: [".github/workflows/edge.yml", "nse-backtest/**"]
+jobs:
+  edge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Download candles
+        run: |
+          python3 nse-backtest/fetch.py --out data/5m  --interval 5m  --range 60d
+          python3 nse-backtest/fetch.py --out data/60m --interval 60m --range 730d
+          python3 nse-backtest/fetch.py --out data/1d  --interval 1d  --range 5y
+      - name: Edge report
+        run: |
+          mkdir -p out
+          for b in zerodha groww; do
+            python3 nse-backtest/edge.py --dir data/5m  --config nse-backtest/paper-config.json --broker $b --min-trades 150 --json out/5m-$b.json  > out/5m-$b.txt  2>/dev/null || true
+            python3 nse-backtest/edge.py --dir data/60m --config nse-backtest/paper-config.json --broker $b --min-trades 150 --json out/60m-$b.json > out/60m-$b.txt 2>/dev/null || true
+          done
+          cat out/*.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edge-report
+          path: |
+            out/
+            data/
+          retention-days: 30
