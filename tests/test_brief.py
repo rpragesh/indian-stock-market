@@ -89,7 +89,8 @@ class Bearish(unittest.TestCase):
     def test_long_only_by_default(self):
         days = B.sessions(B.load(INFY))
         hits = S.detect(days["2026-11-27"], S.params({}), 0.05, days["2026-11-26"])
-        self.assertTrue(all(h["setup"] in ("orb", "flag", "bounce", "bear_trap") and h.get("side") != "short" for h in hits))
+        self.assertTrue(all(h["setup"] in ("orb", "flag", "bounce", "bear_trap", "ob") and h.get("side") != "short"
+                            for h in hits))
 
 
 class Options(WithNse):
