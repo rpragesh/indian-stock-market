@@ -561,6 +561,9 @@
   return fetch("data.json", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
     if (!first && state.data && d.built_at === state.data.built_at) return;
     var keep = state.day ? state.day.date : null;
+    // if the viewer was on the newest day and a newer one arrives, follow it
+    var prev = state.data && state.data.days && state.data.days.length ? state.data.days[state.data.days.length - 1].date : null;
+    if (keep && keep === prev) keep = null;
     state.data = d;
     d.days.forEach(function (day) {
       for (var k in (day.candles || {})) day.candles[k] = unpack(day.candles[k]);
