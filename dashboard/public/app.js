@@ -2,9 +2,12 @@
 (function () {
   "use strict";
 
-  var SETUP = { orb: "Opening-range breakout", flag: "Bull flag", bounce: "Oversold bounce", ob: "Order-block retest" };
-  var SETUP_DESC = { ob: "After a strong move that breaks structure, wait for price to come back to the last candle before the move (the order block) and buy a close back above it; stop under the block." };
-  var SETUP_SHORT = { orb: "ORB", flag: "Flag", bounce: "Bounce", ob: "OB" };
+  var SETUP = { orb: "Opening-range breakout", flag: "Bull flag", bounce: "Oversold bounce", ob: "Order-block retest", bear_trap: "Bear trap (failed breakdown)", bull_trap: "Bull trap (failed breakout)" };
+  var SETUP_DESC = {
+    bear_trap: "Price breaks below the opening-range low or yesterday's low, then quickly closes back above it; buy that close, with the stop under the trap low.",
+    bull_trap: "Price breaks above a key high, then falls back below it; bearish, used only for put (PE) ideas, with the stop above the trap high.",
+    ob: "After a strong move that breaks structure, wait for price to come back to the last candle before the move (the order block) and buy a close back above it; stop under the block." };
+  var SETUP_SHORT = { orb: "ORB", flag: "Flag", bounce: "Bounce", ob: "OB", bear_trap: "Bear trap", bull_trap: "Bull trap" };
   var OUTCOME = {
     dead_before_trigger: "stop hit before trigger",
     filled: "filled",
