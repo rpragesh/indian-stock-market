@@ -2,8 +2,9 @@
 (function () {
   "use strict";
 
-  var SETUP = { orb: "Opening-range breakout", flag: "Bull flag", bounce: "Oversold bounce" };
-  var SETUP_SHORT = { orb: "ORB", flag: "Flag", bounce: "Bounce" };
+  var SETUP = { orb: "Opening-range breakout", flag: "Bull flag", bounce: "Oversold bounce", ob: "Order-block retest" };
+  var SETUP_DESC = { ob: "After a strong move that breaks structure, wait for price to come back to the last candle before the move (the order block) and buy a close back above it; stop under the block." };
+  var SETUP_SHORT = { orb: "ORB", flag: "Flag", bounce: "Bounce", ob: "OB" };
   var OUTCOME = {
     dead_before_trigger: "stop hit before trigger",
     filled: "filled",
@@ -187,13 +188,14 @@
   function renderStrats() {
     var s = scen(), strat = state.day.strategies || {};
     var keys = Object.keys(strat);
+    s.candidates.forEach(function (c) { if (c.setup && keys.indexOf(c.setup) < 0) keys.push(c.setup); });
     $("strats").innerHTML = keys.map(function (k) {
       var cs = s.candidates.filter(function (c) { return c.setup === k; });
       var pass = cs.filter(function (c) { return c.verdict === "PASS"; }).length;
       var traded = s.trades.filter(function (t) { return t.setup === k; });
       var net = traded.reduce(function (a, t) { return a + (t.net_pnl || 0); }, 0);
       return '<div class="strat"><div class="sw" style="background:' + setupColor(k) + '"></div><div><div class="t">' +
-        esc(SETUP[k] || k) + '</div><div class="x">' + esc(strat[k]) + '</div></div><div class="n"><b>' + cs.length +
+        esc(SETUP[k] || k) + '</div><div class="x">' + esc(strat[k] || SETUP_DESC[k] || "") + '</div></div><div class="n"><b>' + cs.length +
         "</b> found<br>" + pass + " passed<br>" + traded.length + " traded" +
         (traded.length ? '<br><span class="' + cls(net) + '">' + inr(net, true) + "</span>" : "") + "</div></div>";
     }).join("");
