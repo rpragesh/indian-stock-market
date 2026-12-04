@@ -137,14 +137,6 @@ Your settings and trade files live in an `nse/` folder in your project.
 Start with `cp nse-setup/config.example.json nse/config.json`, or ask Claude
 to "set up nse".
 
-## See what happened: the dashboard
-
-[`dashboard/`](dashboard/README.md) is a private web page (deployed on Vercel)
-that shows a paper-trading day step by step: which skills ran, the strategy
-behind each pick, every PASS/BLOCK and why, the chart with entry, stop and
-target, and net P&L after charges. `brief.py --write` and
-`nse-setup/runlog.py` write the logs it reads.
-
 ## Tests
 
 ```bash
