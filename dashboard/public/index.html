@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Paper Trading Desk</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <div>
+      <h1>Paper Trading Desk</h1>
+      <p class="sub">What the NSE skills did, step by step. Paper only, never an order.</p>
+    </div>
+    <div class="controls">
+      <label class="ctl">Day <select id="day"></select></label>
+      <div class="seg" id="scen" role="tablist" aria-label="Scenario"></div>
+      <span class="badge" id="mode"></span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="kpis" id="kpis" aria-label="Day summary"></section>
+
+  <section class="card">
+    <div class="card-h">
+      <h2>How a trade gets decided</h2>
+      <p class="hint">Each box is a skill, in the order they run. The number is what it did today. Click one to filter the log.</p>
+    </div>
+    <div class="pipe" id="pipe"></div>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <div class="card-h"><h2>Strategies in play</h2></div>
+      <div id="strats" class="strats"></div>
+    </section>
+    <section class="card">
+      <div class="card-h"><h2>Why setups were blocked</h2>
+        <p class="hint">nse-risk checks every plan against your limits after charges.</p></div>
+      <div id="blocks"></div>
+      <div id="limits" class="limits"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-h">
+      <h2>Picks at each market check</h2>
+      <p class="hint">Click a row to see its chart with entry, stop and target.</p>
+    </div>
+    <div class="tbl-wrap"><table class="tbl" id="picks"></table></div>
+  </section>
+
+  <section class="card">
+    <div class="card-h row">
+      <h2 id="chart-title">Price chart</h2>
+      <label class="ctl">Stock <select id="sym"></select></label>
+    </div>
+    <div id="chart" class="chart"></div>
+    <div class="legend" id="chart-legend"></div>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <div class="card-h"><h2>Paper trades</h2><p class="hint">Net of brokerage, STT, exchange fees, SEBI fee, stamp duty and GST.</p></div>
+      <div id="trades"></div>
+    </section>
+    <section class="card">
+      <div class="card-h"><h2>Net P&amp;L by day</h2><p class="hint" id="pnl-hint"></p></div>
+      <div id="pnlchart" class="chart small"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-h row">
+      <h2>Decision log</h2>
+      <div class="filters">
+        <label class="ctl">Skill <select id="f-skill"></select></label>
+        <label class="ctl">Stock <select id="f-sym"></select></label>
+      </div>
+    </div>
+    <ol class="log" id="log"></ol>
+  </section>
+
+  <section class="card" id="fno-card">
+    <div class="card-h"><h2>F&amp;O idea</h2></div>
+    <div id="fno"></div>
+  </section>
+
+  <footer class="foot" id="foot"></footer>
+</main>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
