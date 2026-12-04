@@ -126,6 +126,11 @@ def plan_hit(cfg, h, now, journal, bars_, target, runs):
                              "past_fired": (t.get("history_summary") or {}).get("fired")}
         except ValueError as e:
             row["replay_note"] = str(e)
+    rp = row.get("replay")
+    if cfg.get("block_negative_replay") and rp and rp["expected_net"] < 0:
+        row["verdict"] = "BLOCK"
+        row["blocks"] = list(row["blocks"]) + [
+            "replay: average net %s over %d past runs, below zero" % (_inr(rp["expected_net"]), rp["runs"])]
     return row
 
 

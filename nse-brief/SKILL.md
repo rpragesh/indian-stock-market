@@ -44,6 +44,9 @@ The score is fixed, not judgement: triggered (30) beats forming (20); plus
 trading over VWAP, 3 for a positive replay (minus 3 for a negative one);
 minus 10 for a BLOCK and 2 for a big filing today.
 
+With `block_negative_replay: true` in config, a pick whose replay averages a
+net loss is a BLOCK too, with the replay average given as the reason.
+
 ## Steps
 
 1. **Clock.** Run `nse-setup/market.py` (or the connector's market time
