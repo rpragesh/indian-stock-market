@@ -67,6 +67,7 @@ Needs Python 3.8 or newer. There is nothing to pip install.
 | `nse-options` | Which CE or PE to buy for a setup, with entry, stop, target and lots on the premium (paper) | ready |
 | `nse-brief` | "Check the market": runs all of the above, ranks the top 10 intraday stocks and adds an F&O pick | ready |
 | `nse-trap` | Trap trading: bull and bear traps (failed breakouts of the opening range or yesterday's high/low), with a backtest after charges | ready |
+| `nse-backtest` | Downloads months of candles with a script and tests each setup after costs and slippage, with a PASS/FAIL on an untouched test period | ready |
 | `nse-insider` | Bulk and block deals, insider trades (SEBI PIT) and shareholding changes | ready |
 
 ## Check the market in one go

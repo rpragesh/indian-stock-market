@@ -1,0 +1,31 @@
+name: swing-report
+# Downloads NSE daily candles and runs the nse-backtest swing report. Analysis only: no orders, no secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-m90lja]
+    paths: [".github/workflows/swing.yml", "nse-backtest/swing.py"]
+jobs:
+  swing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Download daily candles
+        run: python3 nse-backtest/fetch.py --out data/1d --interval 1d --range 5y
+      - name: Swing report
+        run: |
+          mkdir -p out
+          for b in zerodha groww; do
+            for v in "--rr 2 --hold 10" "--rr 3 --hold 20"; do
+              n=$(echo "$v" | tr -d ' -')
+              python3 nse-backtest/swing.py --dir data/1d --broker $b $v --json out/swing-$b-$n.json | tee out/swing-$b-$n.txt
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swing-report
+          path: out/
+          retention-days: 30
