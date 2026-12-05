@@ -43,5 +43,16 @@ python3 "${CLAUDE_SKILL_DIR}/edge.py" --dir data/5m --setups orb --rr 1.5,2,3 --
 - `--max-cost-share 0.15`: skip a trade whose round-trip charges exceed 15% of its rupee risk.
 - Each signal is judged on its own (no daily cap). Short setups are what-ifs; Phase 1 does not short.
 
+## 3. Swing setups on daily bars
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/fetch.py" --out data/1d --interval 1d --range 5y
+python3 "${CLAUDE_SKILL_DIR}/swing.py" --dir data/1d --broker zerodha --rr 2 --hold 10
+```
+
+Pullback to the 20-day average in an uptrend, 55-day breakout on volume, and a
+2-day RSI dip above the 200-day average. Delivery charges, 0.1% slippage, a
+2 ATR stop, a time exit, and the same PASS bar as the edge report.
+
 A backtest describes the past, not the future. Change rules between test
 runs, never to fit the test period. Not financial advice.

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/project-thread-m90lja]
-    paths: [".github/workflows/edge.yml", "nse-backtest/**"]
+    paths: [".github/workflows/edge.yml", "nse-backtest/edge.py", "nse-backtest/fetch.py"]
 jobs:
   edge:
     runs-on: ubuntu-latest

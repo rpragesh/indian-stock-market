@@ -7,6 +7,7 @@ from _load import load
 
 edge = load("nse-backtest", "edge")
 fetch = load("nse-backtest", "fetch")
+swing = load("nse-backtest", "swing")
 
 
 def bar(hm, o, h, l, c):
@@ -66,6 +67,35 @@ class Yahoo(unittest.TestCase):
         finally:
             fetch.get = orig
         self.assertEqual(rows, [("2025-11-27 09:15", 10, 11, 9, 10.5, 100)])
+
+
+class Swing(unittest.TestCase):
+    def days(self, rows):
+        return [{"d": "2026-01-%02d" % (i + 1), "o": o, "h": h, "l": l, "c": c, "v": 1000} for i, (o, h, l, c) in enumerate(rows)]
+
+    def args(self, **kw):
+        a = dict(slip_pct=0.0, rr=2.0, risk=500, capital=50000, max_pos_pct=50, hold=5, broker="zerodha")
+        a.update(kw)
+        return type("A", (), a)()
+
+    def test_gap_through_stop_fills_at_open(self):
+        bars = self.days([(100, 101, 99, 100)] * 15 + [(100, 101, 99, 100), (100, 100.5, 99.5, 100), (90, 91, 89, 90)])
+        closes = [b["c"] for b in bars]
+        t = swing.trade("pullback", bars, closes, 15, self.args())
+        self.assertEqual(t["outcome"], "stop")
+        self.assertEqual(t["exit"], 90)
+        self.assertLess(t["net"], -500 * 0.99)
+
+    def test_time_exit_and_open_trade_at_end_is_skipped(self):
+        bars = self.days([(100, 101, 99, 100)] * 22)
+        closes = [b["c"] for b in bars]
+        t = swing.trade("pullback", bars, closes, 15, self.args())
+        self.assertEqual((t["outcome"], t["days"]), ("time", 5))
+        self.assertIsNone(swing.trade("pullback", bars, closes, 19, self.args()))
+
+    def test_rsi(self):
+        self.assertEqual(swing.rsi([10, 11, 12], 2, 2), 100.0)
+        self.assertAlmostEqual(swing.rsi([10, 9, 8], 2, 2), 0.0)
 
 
 if __name__ == "__main__":
