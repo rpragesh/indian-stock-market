@@ -275,6 +275,8 @@ def summary(day):
 
 def build(today=None, full_days=2):
     cfg = nselib.read_json(nselib.path("config.json"), {}) or {}
+    # days run after the close on real candles but logged as "live": shown as replays
+    replay_days = set((nselib.read_json(nselib.path("dashboard.json"), {}) or {}).get("replay_days") or [])
     dates = set(os.path.basename(p)[:10] for p in glob.glob(nselib.path("log", "*.json")))
     dates |= set(os.path.basename(p) for p in glob.glob(nselib.path("runs", "*")) if os.path.isdir(p))
     days = []
@@ -300,6 +302,8 @@ def build(today=None, full_days=2):
                 day["scenarios"].insert(0, live)
         if not day["scenarios"]:
             continue
+        if date in replay_days or (log or {}).get("run_type") == "replay":
+            day["mode"] = "replay"
         syms = {c["symbol"] for s in day["scenarios"] for c in s["candidates"]}
         syms |= {t["symbol"] for s in day["scenarios"] for t in s["trades"]}
         day["scenarios"] = [slim(x) for x in day["scenarios"]]
