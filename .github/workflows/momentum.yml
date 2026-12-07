@@ -1,0 +1,33 @@
+name: momentum-report
+# Downloads NSE daily candles and runs the nse-backtest momentum report. Analysis only: no orders, no secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/momentum-1796637775]
+    paths: [".github/workflows/momentum.yml", "nse-backtest/momentum.py"]
+jobs:
+  momentum:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Download daily candles
+        run: python3 nse-backtest/fetch.py --out data/1d --interval 1d --range 5y
+      - name: Momentum report
+        run: |
+          mkdir -p out
+          run() { echo "### $*"; python3 nse-backtest/momentum.py --dir data/1d "$@"; }
+          for top in 10 20; do for lb in 12 6; do for f in none nifty; do
+            run --top $top --lookback $lb --filter $f --capital 50000 --broker zerodha
+          done; done; done
+          run --top 10 --lookback 12 --capital 500000 --broker zerodha
+          run --top 20 --lookback 12 --capital 500000 --broker zerodha
+          run --top 10 --lookback 12 --capital 50000 --broker groww
+          run --top 10 --lookback 12 --capital 50000 --broker zerodha --json out/momentum-top10.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: momentum-report
+          path: out/
+          retention-days: 30
