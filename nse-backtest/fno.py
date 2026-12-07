@@ -18,6 +18,8 @@ real quotes (free data has no option history), so every fill also pays
 --opt-slip-pct of the premium for the spread. On expiry day the next expiry is
 used, as nse-options does.
 
+Time to expiry is counted in market minutes (252 sessions a year).
+
 Expiries: NIFTY weekly, Thursday until 29 Aug 2025 and Tuesday after.
 BANKNIFTY weekly on Wednesday until 13 Nov 2024, then monthly (last Thursday,
 last Tuesday from Sep 2025). Holidays that move an expiry are ignored.
@@ -91,7 +93,7 @@ def _ncdf(x):
 
 
 def bs(spot, strike, years, vol, kind):
-    years = max(years, 1.0 / (365 * 24 * 4))  # at least 15 minutes left
+    years = max(years, 15.0 / 375 / 252)  # at least 15 market minutes left
     sd = vol * math.sqrt(years)
     d1 = (math.log(spot / strike) + (RATE + vol * vol / 2) * years) / sd
     d2 = d1 - sd
@@ -101,10 +103,21 @@ def bs(spot, strike, years, vol, kind):
 
 
 def years_left(day, hm, exp):
+    """Trading time to expiry, in years of 252 sessions of 375 minutes.
+
+    Time is counted in market minutes, not calendar time, so an option loses
+    most of a day's value during the session (as traded premiums do) and
+    weekends cost nothing. Holidays are ignored.
+    """
     h, m = map(int, hm.split(":"))
-    now = dt.datetime(day.year, day.month, day.day, h, m)
-    end = dt.datetime(exp.year, exp.month, exp.day, 15, 30)
-    return (end - now).total_seconds() / (365.0 * 86400)
+    left_today = max(0.0, (15 * 60 + 30) - (h * 60 + m)) / 375.0
+    full = 0
+    d = day + dt.timedelta(days=1)
+    while d <= exp:
+        if d.weekday() < 5:
+            full += 1
+        d += dt.timedelta(days=1)
+    return (left_today + full) / 252.0
 
 
 def bar_end(sess, k):
@@ -229,6 +242,89 @@ def book(cfg, a, und, s, side, rr, vix_frac, flat_by):
             "stop": st, "target": round(t, 2), "outcome": outcome, "exit": round(upx, 2), "exit_at": at,
             "expiry": exp.isoformat(), "vol": round(vol, 4), "strike": k_atm, "far_strike": k_far}
     return meta, out
+
+
+
+# ---- premium selling: an intraday iron fly ------------------------------------
+
+WINGS = {"NIFTY": 200, "BANKNIFTY": 500}
+
+
+def iron_fly(cfg, a, und, sess, day, vix_frac, flat_by, stop_mult):
+    """Sell the ATM call and put at the second bar's open, buy wings WINGS away, close at flat_by.
+
+    stop_mult > 0 closes early once the open loss reaches stop_mult x the credit (checked on bar closes).
+    """
+    if len(sess) < 3:
+        return None
+    lot, step, w = UNDERLYINGS[und]["lot"], UNDERLYINGS[und]["step"], WINGS[und]
+    broker, slip = cfg["broker"], a.opt_slip_pct / 100.0
+    vol = vix_frac * (a.bank_iv_mult if und == "BANKNIFTY" else 1.0)
+    exp = expiry(und, day)
+    s0, t0 = sess[1]["o"], sess[1]["hm"]
+    k = round(s0 / step) * step
+    legs = [("CE", k, -1), ("PE", k, -1), ("CE", k + w, 1), ("PE", k - w, 1)]
+
+    def value(spot, hm):
+        y = years_left(day, hm, exp)
+        return [bs(spot, kk, y, vol, kind) for kind, kk, _ in legs]
+
+    open_px = [px * (1 - slip) if q < 0 else px * (1 + slip) for px, (_, _, q) in zip(value(s0, t0), legs)]
+    credit = sum(-q * px for px, (_, _, q) in zip(open_px, legs))
+    if credit <= 0:
+        return None
+    exit_spot, exit_hm, why = None, flat_by, "flat"
+    for b in sess[2:]:
+        if b["hm"] >= flat_by:
+            exit_spot = b["o"]
+            break
+        if stop_mult:
+            v = value(b["c"], b["hm"])
+            cost = sum(-q * px for px, (_, _, q) in zip(v, legs))
+            if cost - credit >= stop_mult * credit:
+                exit_spot, exit_hm, why = b["c"], b["hm"], "stop"
+                break
+        exit_spot = b["c"]
+    close_px = [px * (1 + slip) if q < 0 else px * (1 - slip) for px, (_, _, q) in zip(value(exit_spot, exit_hm), legs)]
+    net, chg = 0.0, 0.0
+    for o, c, (_, _, q) in zip(open_px, close_px, legs):
+        n, ch = opt_net(broker, c, o, lot) if q < 0 else opt_net(broker, o, c, lot)
+        net, chg = net + n, chg + ch
+    max_loss = (w - credit) * lot + chg
+    return {"und": und, "date": day.isoformat(), "bar": t0, "strike": k, "expiry": exp.isoformat(),
+            "expiry_day_next": (exp - day).days <= 1, "credit": round(credit, 2), "exit": why,
+            "net": round(net, 2), "gross": round(net + chg, 2), "charges": round(chg, 2), "risk": round(max_loss, 2),
+            "r": round(net / max_loss, 3) if max_loss > 0 else 0.0, "outcome": why}
+
+
+def premium_report(cfg, a, days_by, vix, cut, flat_by):
+    print("Iron fly (sell ATM straddle, buy wings NIFTY +/-%d, BANKNIFTY +/-%d), in at the 2nd bar, out by %s."
+          % (WINGS["NIFTY"], WINGS["BANKNIFTY"], flat_by))
+    print("%-10s %-14s %-5s | %-24s | %-24s | %s" % ("index", "days", "stop", "design: n win expR PF",
+                                                     "test: n win expR PF", "test net Rs / charges / median max loss"))
+    out = []
+    for und, days in days_by.items():
+        for which in ("all", "day before expiry"):
+            for sm in (0.0, 1.0):
+                ts = []
+                for d, sess in days.items():
+                    v = nearest_vix(vix, d)
+                    if not v:
+                        continue
+                    r = iron_fly(cfg, a, und, sess, dt.date.fromisoformat(d), v, flat_by, sm)
+                    if r and (which == "all" or r["expiry_day_next"]):
+                        ts.append(r)
+                ds, tt = E.stats([t for t in ts if t["date"] < cut]), E.stats([t for t in ts if t["date"] >= cut])
+
+                def f(s):
+                    return "0" if not s.get("n") else "%3d %3.0f%% %+.2f %5s" % (
+                        s["n"], s["win_pct"], s["exp_r"], "-" if s["pf"] is None else "%.2f" % s["pf"])
+                ml = sorted(t["risk"] for t in ts) or [0]
+                print("%-10s %-14s %-5s | %-24s | %-24s | %s" % (
+                    und, which[:14], "%gx" % sm if sm else "off", f(ds), f(tt),
+                    ("%.0f / %.0f / %.0f" % (tt["net"], tt["charges"], ml[len(ml) // 2])) if tt.get("n") else "-"))
+                out.append({"und": und, "days": which, "stop_mult": sm, "design": ds, "test": tt, "trades": ts})
+    return out
 
 
 def trend_ok(ctx, d, hm, side):
@@ -372,9 +468,13 @@ def main(argv=None):
           "Option prices are modelled (Black-Scholes on India VIX), not real quotes. PASS is judged on the option "
           "row: %d+ test trades, >= +%.2fR, PF >= %.1f, positive design. Not financial advice."
           % (a.min_trades, E.PASS_EXP_R, E.PASS_PF))
+    days_by = {u: B.sessions(B.load(os.path.join(a.dir, u + ".csv"))) for u in UNDERLYINGS
+               if os.path.exists(os.path.join(a.dir, u + ".csv"))}
+    prem = premium_report(cfg, a, days_by, vix, cut, flat_by)
+    print("Iron fly prices are modelled too; real near-expiry premiums often run richer than India VIX implies.")
     if a.json:
         with open(a.json, "w") as fh:
-            json.dump({"cut": cut, "dates": dates, "rows": rows_out}, fh)
+            json.dump({"cut": cut, "dates": dates, "rows": rows_out, "premium": prem}, fh)
     return 0
 
 
