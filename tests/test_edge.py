@@ -8,6 +8,7 @@ from _load import load
 edge = load("nse-backtest", "edge")
 fetch = load("nse-backtest", "fetch")
 swing = load("nse-backtest", "swing")
+mom = load("nse-backtest", "momentum")
 
 
 def bar(hm, o, h, l, c):
@@ -96,6 +97,33 @@ class Swing(unittest.TestCase):
     def test_rsi(self):
         self.assertEqual(swing.rsi([10, 11, 12], 2, 2), 100.0)
         self.assertAlmostEqual(swing.rsi([10, 9, 8], 2, 2), 0.0)
+
+
+class Momentum(unittest.TestCase):
+    def test_month_ends(self):
+        self.assertEqual(mom.month_ends(["2026-01-29", "2026-01-30", "2026-02-02", "2026-02-27", "2026-03-02"]),
+                         ["2026-01-30", "2026-02-27"])
+
+    def test_buys_the_stronger_stock_at_the_next_open_and_pays_charges_on_exit(self):
+        import datetime as dt
+        days, d = [], dt.date(2025, 1, 1)
+        while len(days) < 300:
+            if d.weekday() < 5:
+                days.append(d.isoformat())
+            d += dt.timedelta(days=1)
+
+        def series(step):
+            return [{"d": x, "o": 100 + step * i, "h": 100 + step * i, "l": 100 + step * i, "c": 100 + step * i, "v": 1}
+                    for i, x in enumerate(days)]
+        data = {"UP": series(1.0), "FLAT": series(0.0)}
+        a = type("A", (), dict(top=1, keep=1, lookback=6, filter="none", capital=50000, broker="zerodha", slip=0.0))()
+        nav, log, paid, held = mom.run(data, series(0.5), a, days[130:])
+        self.assertEqual(list(held), ["UP"])
+        first = log[0]
+        self.assertEqual((first["symbol"], first["side"]), ("UP", "buy"))
+        self.assertGreater(first["date"], mom.month_ends(days[130:])[0])
+        self.assertEqual(paid, 0)   # never sold, so no exit charges yet
+        self.assertGreater(nav[-1][1], 50000)
 
 
 if __name__ == "__main__":

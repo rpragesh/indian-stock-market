@@ -54,5 +54,17 @@ Pullback to the 20-day average in an uptrend, 55-day breakout on volume, and a
 2-day RSI dip above the 200-day average. Delivery charges, 0.1% slippage, a
 2 ATR stop, a time exit, and the same PASS bar as the edge report.
 
+## 4. A momentum portfolio
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/momentum.py" --dir data/1d --top 10 --lookback 12 --capital 50000
+```
+
+Holds the top 10 (or `--top`) stocks by 12-1 month return, rebalanced monthly
+at the next open, with real delivery charges on each position's size. It is
+compared with NIFTY and with all the stocks held equally, which is the
+survivorship check. `--filter nifty` goes to cash when NIFTY is below its
+200-day average.
+
 A backtest describes the past, not the future. Change rules between test
 runs, never to fit the test period. Not financial advice.
