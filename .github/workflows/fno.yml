@@ -1,0 +1,44 @@
+name: fno-report
+# Downloads NIFTY, BANKNIFTY and India VIX candles and runs the nse-backtest F&O report. Analysis only: no orders, no secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-nbkyfd]
+    paths: [".github/workflows/fno.yml", "nse-backtest/fno.py"]
+jobs:
+  fno:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Download index candles
+        run: |
+          python3 nse-backtest/fetch.py --symbols BANKNIFTY --out data/5m  --interval 5m  --range 60d
+          python3 nse-backtest/fetch.py --symbols BANKNIFTY --out data/60m --interval 60m --range 730d
+          python3 nse-backtest/fetch.py --symbols BANKNIFTY --out data/1d  --interval 1d  --range 5y
+      - name: F&O report
+        run: |
+          mkdir -p out
+          python3 nse-backtest/fno.py --dir data/60m --vix data/1d/INDIAVIX.csv --json out/fno-60m.json | tee out/fno-60m.txt
+          python3 nse-backtest/fno.py --dir data/5m  --vix data/1d/INDIAVIX.csv --json out/fno-5m.json  | tee out/fno-5m.txt
+          python3 - <<'PY'
+          import json
+          for f in ("out/fno-60m.json", "out/fno-5m.json"):
+              d = json.load(open(f))
+              print("==", f, "test from", d["cut"])
+              for r in d["rows"]:
+                  fc = r["option_fits_cap_test"]
+                  print("%-9s %3g %-5s by index %s | fits Rs500 cap: %d trades %s | spread fits: %s" % (
+                      r["setup"], r["rr"], r["filter"],
+                      {u: (s.get("n"), s.get("exp_r")) for u, s in r["by_index_test"].items()},
+                      fc["n"], fc["stats"].get("exp_r"), (r["spread_fits_cap_test"].get("n"), r["spread_fits_cap_test"].get("exp_r"))))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fno-report
+          path: |
+            out/
+            data/
+          retention-days: 30
