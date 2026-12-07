@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/project-thread-nbkyfd]
-    paths: [".github/workflows/fno.yml", "nse-backtest/fno.py"]
+    paths: [".github/workflows/fno.yml", "nse-backtest/fno.py", "nse-backtest/fetch.py"]
 jobs:
   fno:
     runs-on: ubuntu-latest
