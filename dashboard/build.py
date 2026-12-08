@@ -22,6 +22,7 @@ import datetime
 import glob
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -265,6 +266,70 @@ def live_from_log(live, log):
     return live
 
 
+def fno_path(date):
+    d = os.environ.get("FNO_DIR") or nselib.path("..", "..", "fno", "live")
+    return os.path.join(d, date + ".json")
+
+
+def _opt_name(sym):
+    """NIFTY26D0825950CE -> 25950 CE (8 Dec)."""
+    m = re.match(r"([A-Z]+)\d\d[A-Z](\d\d)(\d+)(CE|PE)$", sym)
+    return "%s %s (%d Dec)" % (m.group(3), m.group(4), int(m.group(2))) if m else sym
+
+
+def _last_mtm(checks, tid):
+    """The latest marked-to-market net of an open F&O trade, as the F&O thread logged it."""
+    for c in reversed(checks):
+        for k in (tid + "_net", tid + "_mtm"):
+            if c.get(k) is not None:
+                return c[k], c.get("time") or c.get("t")
+    return None, None
+
+
+def fno_trades(date):
+    """Paper F&O trades from the F&O thread's live log, in the dashboard's trade shape."""
+    log = nselib.read_json(fno_path(date))
+    if not log:
+        return [], None
+    out, last = [], None
+    for c in log.get("checks", []):
+        last = c.get("time") or c.get("t") or last
+    for t in log.get("trades", []):
+        if t.get("counted") is False:
+            continue
+        legs = t.get("legs") or []
+        leg_txt = ", ".join("%s %s @ %s" % (l.get("side", ""), _opt_name(l.get("sym") or ""), l.get("fill")) for l in legs)
+        row = {"kind": "fno", "symbol": "NIFTY", "name": t.get("strategy") or t.get("id"), "id": t.get("id"),
+               "setup": "fno", "qty": t.get("lot"), "lot": t.get("lot"), "entry_time": t.get("entry_time"),
+               "legs": leg_txt, "nifty_at_entry": t.get("nifty"), "exit_time": t.get("exit_time"),
+               "exit_reason": t.get("exit_reason"), "charges": t.get("charges")}
+        if t.get("status") == "closed":
+            row.update(status="closed", net_pnl=t.get("net"))
+        else:
+            mtm, at = _last_mtm(log.get("checks", []), t.get("id", ""))
+            row.update(status="open", open_mtm_net=mtm, mtm_at=at)
+        out.append(row)
+    return out, last
+
+
+def add_fno(live, date):
+    """Fold the F&O thread's trades into the live scenario so the page shows the whole desk."""
+    rows, last = fno_trades(date)
+    if not rows:
+        return live
+    stock_booked, stock_open = live.get("net_pnl") or 0, live.get("open_mtm_net") or 0
+    f_booked = sum(r["net_pnl"] or 0 for r in rows if r["status"] == "closed")
+    f_open = sum(r.get("open_mtm_net") or 0 for r in rows if r["status"] == "open")
+    live["trades"] = live["trades"] + rows
+    live["split"] = {"stocks": {"booked": stock_booked, "open": stock_open},
+                     "fno": {"booked": f_booked, "open": f_open, "as_of": last}}
+    live["net_pnl"] = round(stock_booked + f_booked, 2)
+    live["open_mtm_net"] = round(stock_open + f_open, 2)
+    live["charges"] = round((live.get("charges") or 0) +
+                            sum(r.get("charges") or 0 for r in rows if r["status"] == "closed"), 2)
+    return live
+
+
 def summary(day):
     """An older day cut to what the P&L-by-day chart needs."""
     return {"date": day["date"], "mode": day["mode"], "summary_only": True,
@@ -298,6 +363,7 @@ def build(today=None, full_days=2):
             live = scenario_from_runs(date, rd)
             if log and log.get("schema") == "nse-paper-log/1" and not log.get("scenarios"):
                 live_from_log(live, log)
+            add_fno(live, date)
             if live["checks"] or live["events"] or live["trades"]:
                 day["scenarios"].insert(0, live)
         if not day["scenarios"]:

@@ -138,13 +138,16 @@
     var block = s.candidates.length - pass;
     var closed = s.trades.filter(function (t) { return t.net_pnl != null; });
     var wins = closed.filter(function (t) { return t.net_pnl > 0; }).length;
+    var openN = s.trades.length - closed.length;
+    var sp = s.split ? " · stocks " + inr(s.split.stocks.booked, true) + " booked, " + inr(s.split.stocks.open, true) + " open; F&O " +
+      inr(s.split.fno.booked, true) + " booked, " + inr(s.split.fno.open, true) + " open" : "";
     var cap = state.day.capital || 0;
     var k = [
       s.open_mtm_net != null ?
-        { k: "Booked P&L after charges", v: inr(s.net_pnl, true), c: cls(s.net_pnl), d: "open now " + inr(s.open_mtm_net, true) + " (if sold at last price)" } :
+        { k: "Booked P&L after charges", v: inr(s.net_pnl, true), c: cls(s.net_pnl), d: "open now " + inr(s.open_mtm_net, true) + " (if closed at last price)" + sp } :
         { k: "Net P&L after charges", v: inr(s.net_pnl, true), c: cls(s.net_pnl), d: cap ? ((s.net_pnl / cap) * 100).toFixed(2) + "% of capital" : "" },
       { k: "Charges paid", v: inr(s.charges), d: "brokerage, STT, GST, stamp, fees" },
-      { k: "Paper trades", v: s.trades.length, d: closed.length ? wins + " won, " + (closed.length - wins) + " lost" : "none taken" },
+      { k: "Paper trades", v: s.trades.length, d: s.trades.length ? [openN ? openN + " open" : "", closed.length ? wins + " won, " + (closed.length - wins) + " lost" : ""].filter(Boolean).join(" · ") : "none taken" },
       { k: "Market checks", v: s.checks.length, d: s.checks.map(function (c) { return c.time; }).join(", ") || "–" },
       { k: "Setups planned", v: s.candidates.length, d: "across all checks" },
       { k: "Risk check", v: pass + " / " + block, d: "PASS / BLOCK" },
@@ -312,7 +315,7 @@
     var cand = state.pick != null && s.candidates[state.pick] && s.candidates[state.pick].symbol === sym ? s.candidates[state.pick] :
       s.candidates.find(function (c) { return c.symbol === sym && c.result && c.result.entry_time; }) ||
       s.candidates.find(function (c) { return c.symbol === sym; });
-    var trade = s.trades.find(function (t) { return t.symbol === sym; });
+    var trade = s.trades.find(function (t) { return t.symbol === sym && t.kind !== "fno"; });
     $("chart-title").textContent = sym + (cand ? " · " + (SETUP[cand.setup] || cand.setup) + " at " + cand.check : "");
 
     var W = box.clientWidth || 800, H = box.clientHeight || 340;
@@ -416,6 +419,15 @@
       $("trades").innerHTML = '<div class="empty">' + esc(why) + "</div>";
     } else {
       $("trades").innerHTML = s.trades.map(function (t) {
+        if (t.kind === "fno") {
+          var v = t.net_pnl != null ? t.net_pnl : t.open_mtm_net;
+          return '<div class="trade"><div class="h">NIFTY F&amp;O <span class="muted">' + esc(t.name) + "</span></div>" +
+            '<div class="p ' + cls(v) + '">' + (v != null ? inr(v, true) : "–") + (t.status === "open" ? ' <span class="muted" style="font-size:12px;font-weight:500">open</span>' : "") + "</div>" +
+            '<div class="m">' + esc(t.lot) + " qty (1 lot) · in " + esc(t.entry_time) + (t.nifty_at_entry ? ", NIFTY " + px(t.nifty_at_entry) : "") +
+            " · " + esc(t.legs) +
+            (t.status === "closed" ? " · out " + esc(t.exit_time) + " (" + esc(t.exit_reason || "") + ")" + (t.charges != null ? ", charges " + inr(t.charges) : "") :
+              " · still open" + (t.mtm_at ? ", value as of " + esc(t.mtm_at) : "")) + "</div></div>";
+        }
         return '<div class="trade"><div class="h">' + esc(t.symbol) + ' <span class="muted">' + esc(SETUP[t.setup] || t.setup || "") + "</span></div>" +
           '<div class="p ' + cls(t.net_pnl != null ? t.net_pnl : t.open_mtm_net) + '">' + (t.net_pnl != null ? inr(t.net_pnl, true) :
             t.open_mtm_net != null ? inr(t.open_mtm_net, true) + ' <span class="muted" style="font-size:12px;font-weight:500">open</span>' : "open") + "</div>" +
