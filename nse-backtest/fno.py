@@ -271,7 +271,7 @@ def book(cfg, a, und, s, side, rr, vix_frac, flat_by):
 WINGS = {"NIFTY": 200, "BANKNIFTY": 500}
 
 
-def iron_fly(cfg, a, und, sess, day, vix_frac, flat_by, stop_mult):
+def iron_fly(cfg, a, und, sess, day, vix_frac, flat_by, stop_mult, same_day=False):
     """Sell the ATM call and put at the second bar's open, buy wings WINGS away, close at flat_by.
 
     stop_mult > 0 closes early once the open loss reaches stop_mult x the credit (checked on bar closes).
@@ -281,7 +281,9 @@ def iron_fly(cfg, a, und, sess, day, vix_frac, flat_by, stop_mult):
     lot, step, w = UNDERLYINGS[und]["lot"], UNDERLYINGS[und]["step"], WINGS[und]
     broker, slip = cfg["broker"], a.opt_slip_pct / 100.0
     vol = vix_frac * (a.bank_iv_mult if und == "BANKNIFTY" else 1.0)
-    exp = expiry(und, day)
+    exp = expiry(und, day - dt.timedelta(days=1)) if same_day else expiry(und, day)
+    if same_day and exp != day:
+        return None
     s0, t0 = sess[1]["o"], sess[1]["hm"]
     k = round(s0 / step) * step
     legs = [("CE", k, -1), ("PE", k, -1), ("CE", k + w, 1), ("PE", k - w, 1)]
@@ -325,15 +327,16 @@ def premium_report(cfg, a, days_by, vix, cut, flat_by):
                                                      "test: n win expR PF", "test net Rs / charges / median max loss"))
     out = []
     for und, days in days_by.items():
-        for which in ("all", "day before expiry"):
+        for which in ("all", "day before expiry", "expiry day"):
             for sm in (0.0, 1.0):
                 ts = []
                 for d, sess in days.items():
                     v = nearest_vix(vix, d)
                     if not v:
                         continue
-                    r = iron_fly(cfg, a, und, sess, dt.date.fromisoformat(d), v, flat_by, sm)
-                    if r and (which == "all" or r["expiry_day_next"]):
+                    r = iron_fly(cfg, a, und, sess, dt.date.fromisoformat(d), v, flat_by, sm,
+                                 same_day=(which == "expiry day"))
+                    if r and (which in ("all", "expiry day") or r["expiry_day_next"]):
                         ts.append(r)
                 ds, tt = E.stats([t for t in ts if t["date"] < cut]), E.stats([t for t in ts if t["date"] >= cut])
 
