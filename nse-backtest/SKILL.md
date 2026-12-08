@@ -54,5 +54,19 @@ Pullback to the 20-day average in an uptrend, 55-day breakout on volume, and a
 2-day RSI dip above the 200-day average. Delivery charges, 0.1% slippage, a
 2 ATR stop, a time exit, and the same PASS bar as the edge report.
 
+## 4. NIFTY and BANKNIFTY as F&O
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/fetch.py" --symbols BANKNIFTY --out data/60m --interval 60m --range 730d
+python3 "${CLAUDE_SKILL_DIR}/fetch.py" --symbols BANKNIFTY --out data/1d --interval 1d --range 5y
+python3 "${CLAUDE_SKILL_DIR}/fno.py" --dir data/60m --vix data/1d/INDIAVIX.csv --broker zerodha
+```
+
+The same setups on the index, each booked as index points, 1 futures lot,
+1 ATM option lot bought and a debit spread, plus a daily intraday iron fly.
+F&O charges and lot sizes (NIFTY 65, BANKNIFTY 30). Option prices are
+Black-Scholes on India VIX in market time, not real quotes. GitHub Actions
+runs it as `fno.yml`.
+
 A backtest describes the past, not the future. Change rules between test
 runs, never to fit the test period. Not financial advice.
