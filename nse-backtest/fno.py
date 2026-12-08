@@ -238,6 +238,27 @@ def book(cfg, a, und, s, side, rr, vix_frac, flat_by):
     out["spread"] = {"gross": (p1 - p0 - q1 + q0) * lot, "charges": c_buy + c_sell, "net": n_buy + n_sell,
                      "risk": risk_sp, "cost": round(debit, 0),
                      "fits": risk_sp <= float(cfg["max_loss_per_trade_inr"]) and debit <= a.capital}
+    # capped spread: the nearest-the-money 1-step-wide debit spread whose worst case,
+    # after charges, fits max_loss_per_trade_inr (None when none does within 10 steps)
+    cap = float(cfg["max_loss_per_trade_inr"])
+    out["capspread"] = {"gross": 0.0, "charges": 0.0, "net": 0.0, "risk": 0.0, "cost": 0, "fits": False}
+    for i in range(0, 11):
+        k1 = k_atm + sign * i * step
+        k2 = k1 + sign * step
+        b0 = bs(e, k1, y0, vol, kind) * (1 + slip)
+        s0 = bs(e, k2, y0, vol, kind) * (1 - slip)
+        if b0 - s0 <= 0.05:
+            break
+        worst = -(opt_net(broker, b0, 0.05, lot)[0] + opt_net(broker, 0.05, s0, lot)[0])
+        if worst <= cap:
+            b1 = bs(upx, k1, y1, vol, kind) * (1 - slip)
+            s1 = bs(upx, k2, y1, vol, kind) * (1 + slip)
+            nb, cb = opt_net(broker, b0, b1, lot)
+            ns, cs = opt_net(broker, s1, s0, lot)
+            out["capspread"] = {"gross": (b1 - b0 - s1 + s0) * lot, "charges": cb + cs, "net": nb + ns,
+                                "risk": worst, "cost": round((b0 - s0) * lot, 0), "fits": True,
+                                "strikes": [k1, k2], "otm_steps": i}
+            break
     meta = {"und": und, "date": s["date"], "setup": s["setup"], "side": side, "bar": s["bar"], "entry": e,
             "stop": st, "target": round(t, 2), "outcome": outcome, "exit": round(upx, 2), "exit_at": at,
             "expiry": exp.isoformat(), "vol": round(vol, 4), "strike": k_atm, "far_strike": k_far}
@@ -435,8 +456,8 @@ def main(argv=None):
                     booked.append(res)
                 des = [r for r in booked if r["meta"]["date"] < cut]
                 tst = [r for r in booked if r["meta"]["date"] >= cut]
-                sd = {i: stats(des, i) for i in ("points", "futures", "option", "spread")}
-                stt = {i: stats(tst, i) for i in ("points", "futures", "option", "spread")}
+                sd = {i: stats(des, i) for i in ("points", "futures", "option", "spread", "capspread")}
+                stt = {i: stats(tst, i) for i in ("points", "futures", "option", "spread", "capspread")}
                 fits = [r for r in tst if r["option"]["fits"]]
                 v = E.verdict(sd["option"], stt["option"], a.min_trades)
                 o = stt["option"]
@@ -444,6 +465,10 @@ def main(argv=None):
                 print("%-9s %3g %-5s | %s | %s | %s | %s | %s | %-20s | %s" % (
                     name, rr, filt, f(stt["points"]), f(stt["futures"]), f(stt["spread"]),
                     f(sd["option"]), f(o), money, v))
+                cd, ct = sd["capspread"], stt["capspread"]
+                print("%-9s %3g %-5s   capped spread (worst case <= Rs %d): design %s | test %s | test net %s"
+                      % (name, rr, filt, cfg["max_loss_per_trade_inr"], f(cd), f(ct),
+                         "%.0f" % ct["net"] if ct.get("n") else "-"))
                 rows_out.append({"setup": name, "side": side, "rr": rr, "filter": filt, "design": sd, "test": stt,
                                  "by_index_test": {u: stats([r for r in tst if r["meta"]["und"] == u], "option")
                                                    for u in UNDERLYINGS},
@@ -452,7 +477,7 @@ def main(argv=None):
                                  "verdict": v,
                                  "trades": [dict(r["meta"], **{k: {kk: (round(vv, 2) if isinstance(vv, float) else vv)
                                                                    for kk, vv in r[k].items()}
-                                                               for k in ("points", "futures", "option", "spread")})
+                                                               for k in ("points", "futures", "option", "spread", "capspread")})
                                             for r in booked]})
     cost = [r["option"]["cost"] for row in rows_out for r in row["trades"] if row["rr"] == 2]
     risk = [r["option"]["risk"] for row in rows_out for r in row["trades"] if row["rr"] == 2]
