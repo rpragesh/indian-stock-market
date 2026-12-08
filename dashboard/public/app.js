@@ -14,7 +14,7 @@
     open: "open",
     not_triggered: "never triggered",
   };
-  var KEY_STEPS = { verdict: 1, paper_buy: 1, paper_sell: 1, skipped: 1, market_check: 1 };
+  var KEY_STEPS = { verdict: 1, paper_buy: 1, paper_sell: 1, skipped: 1, market_check: 1, stop_moved: 1 };
 
   var state = { data: null, day: null, scen: null, sym: null, pick: null, fSkill: "", fSym: "" };
   var $ = function (id) { return document.getElementById(id); };
@@ -422,7 +422,7 @@
           '<div class="m">' + esc(t.qty) + " shares · in " + esc(t.entry_time) + " @ " + px(t.entry_price) +
           (t.exit_price != null ? " · out " + esc(t.exit_time) + " @ " + px(t.exit_price) + " (" + esc(exitName(t.exit_reason)) + ")" :
             t.ltp != null ? " · last " + px(t.ltp) + ", still open" : " · still open") +
-          " · stop " + px(t.stop) + ", target " + px(t.target) +
+          " · stop " + px(t.stop) + (t.init_stop != null && t.init_stop !== t.stop ? " (trailed from " + px(t.init_stop) + ")" : "") + ", target " + px(t.target) +
           (t.charges != null ? " · gross " + inr(t.gross_pnl, true) + ", charges " + inr(t.charges) : "") + "</div></div>";
       }).join("");
     }
