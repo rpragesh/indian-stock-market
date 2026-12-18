@@ -109,7 +109,7 @@ def main(argv=None):
     os.makedirs(a.out, exist_ok=True)
     syms = [s.strip().upper() for s in a.symbols.split(",")] if a.symbols else universe(a.universe)
     if not a.no_index:
-        syms = ["NIFTY", "INDIAVIX"] + [s for s in syms if s not in INDEX]
+        syms = ["NIFTY", "INDIAVIX"] + [s for s in syms if s not in ("NIFTY", "INDIAVIX")]
     ok, bad = 0, []
     for s in syms:
         try:
