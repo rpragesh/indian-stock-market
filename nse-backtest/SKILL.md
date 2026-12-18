@@ -43,6 +43,21 @@ python3 "${CLAUDE_SKILL_DIR}/edge.py" --dir data/5m --setups orb --rr 1.5,2,3 --
 - `--max-cost-share 0.15`: skip a trade whose round-trip charges exceed 15% of its rupee risk.
 - Each signal is judged on its own (no daily cap). Short setups are what-ifs; Phase 1 does not short.
 
+### Stocks in play
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/fetch.py" --out data/5m --interval 5m --range 60d --universe nifty500
+python3 "${CLAUDE_SKILL_DIR}/edge.py" --dir data/5m --config "${CLAUDE_SKILL_DIR}/config-20k.json" --setups orb,orb5 \
+    --rr 2,3,eod --stops setup,atr0.1,atr0.25 --filter none,inplay,nifty+inplay --inplay-top 20
+```
+
+- `--filter inplay`: keep a signal only if its stock is among the day's `--inplay-top` stocks by opening relative volume (first 5-minute bar's volume against its 14-session average, at least `--inplay-min-rvol`). Filters combine with `+`.
+- `orb5`: the five-minute opening-range breakout, long only after a green first bar. It is not in the live scan; ask for it by name.
+- `--stops atr0.1`: a stop at 0.1 x the 14-session daily ATR below the entry, instead of the setup's own stop.
+- `--rr eod`: no target; hold to the flat-by time.
+- `config-20k.json` is a ₹20,000 cash account at 1% risk a trade; `config-20k-mis.json` is the same with 5x intraday leverage, as a what-if.
+- The `inplay-report` GitHub workflow runs all of this on NIFTY 500 for both brokers.
+
 ## 3. Swing setups on daily bars
 
 ```bash
