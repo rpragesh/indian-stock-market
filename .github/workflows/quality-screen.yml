@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/project-thread-vi03xl]
-    paths: [".github/workflows/quality-screen.yml", "nse-backtest/quality_screen.py", "nse-backtest/_dbg.py"]
+    paths: [".github/workflows/quality-screen.yml", "nse-backtest/quality_screen.py"]
 jobs:
   screen:
     runs-on: ubuntu-latest
@@ -13,10 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - name: Debug
-        run: python3 nse-backtest/_dbg.py || true
       - name: Screen
-        env: {SYMS: "TITAN,INFY,HDFCBANK,ASIANPAINT,PIDILITIND"}
         run: |
           mkdir -p out
           python3 nse-backtest/quality_screen.py ${SYMS:+--symbols $SYMS} --out out/screen.json | tee out/screen.txt

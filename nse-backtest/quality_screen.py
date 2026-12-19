@@ -34,8 +34,8 @@ import urllib.request
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
 LIST_URL = "https://niftyindices.com/IndexConstituent/ind_nifty500list.csv"
-TYPES = ["annualNetIncome", "annualTotalRevenue", "annualStockholdersEquity", "annualOperatingCashFlow",
-         "annualTotalDebt", "annualDilutedEPS", "annualFreeCashFlow"]
+TYPES = ["annualNetIncome", "annualOperatingRevenue", "annualTotalRevenue", "annualStockholdersEquity",
+         "annualOperatingCashFlow", "annualTotalDebt", "annualOrdinarySharesNumber", "annualShareIssued"]
 FIN_WORDS = ("financial", "bank", "insurance", "nbfc")
 
 QUALITY = {"roe_min": 0.15, "debt_eq_max": 0.5, "growth_min": 0.10, "cash_conv_min": 0.8, "pe_max": 60}
@@ -92,16 +92,18 @@ def cagr(series):
 
 def metrics(sym, industry):
     a = annuals(sym)
-    ni, rev, eq = a.get("annualNetIncome", {}), a.get("annualTotalRevenue", {}), a.get("annualStockholdersEquity", {})
-    cfo, debt, eps = a.get("annualOperatingCashFlow", {}), a.get("annualTotalDebt", {}), a.get("annualDilutedEPS", {})
+    ni, eq = a.get("annualNetIncome", {}), a.get("annualStockholdersEquity", {})
+    rev = a.get("annualOperatingRevenue") or a.get("annualTotalRevenue") or {}
+    cfo, debt = a.get("annualOperatingCashFlow", {}), a.get("annualTotalDebt", {})
+    shares = a.get("annualOrdinarySharesNumber") or a.get("annualShareIssued") or {}
     years = sorted(set(ni) & set(eq))
     if len(years) < 3:
         return None
     roes = [ni[y] / eq[y] for y in years if eq[y] > 0]
     last = years[-1]
     px = price(sym)
-    e = eps.get(last) or eps.get(max(eps)) if eps else None
-    pe = px / e if e and e > 0 else None
+    sh = shares.get(last) or (shares[max(shares)] if shares else None)
+    pe = px * sh / ni[last] if sh and ni[last] > 0 else None  # price over the last full year's profit per share
     pg = cagr({y: ni[y] for y in years})
     m = {
         "symbol": sym, "industry": industry, "years": len(years), "last_fy": last, "price": round(px, 2),
@@ -123,13 +125,13 @@ def ok(v, test):
 def screen(m):
     f = m["financial"]
     q = (ok(m["roe_min"], lambda x: x >= QUALITY["roe_min"])
-         and ok(m["sales_growth"], lambda x: x >= QUALITY["growth_min"])
+         and (ok(m["sales_growth"], lambda x: x >= QUALITY["growth_min"]) or (f and m["sales_growth"] is None))
          and ok(m["profit_growth"], lambda x: x >= QUALITY["growth_min"])
          and ok(m["pe"], lambda x: x <= QUALITY["pe_max"])
          and (f or (ok(m["debt_eq"], lambda x: x <= QUALITY["debt_eq_max"])
                     and ok(m["cash_conv"], lambda x: x >= QUALITY["cash_conv_min"]))))
     g = (ok(m["profit_growth"], lambda x: x >= GARP["profit_growth_min"])
-         and ok(m["sales_growth"], lambda x: x >= GARP["sales_growth_min"])
+         and (ok(m["sales_growth"], lambda x: x >= GARP["sales_growth_min"]) or (f and m["sales_growth"] is None))
          and ok(m["roe_avg"], lambda x: x >= GARP["roe_min"])
          and ok(m["peg"], lambda x: x <= GARP["peg_max"])
          and (f or ok(m["debt_eq"], lambda x: x <= GARP["debt_eq_max"])))
