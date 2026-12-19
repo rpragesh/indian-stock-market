@@ -1,0 +1,115 @@
+{
+ "positions": [
+  {
+   "symbol": "NIFTYBEES",
+   "sleeve": "1 core index",
+   "qty": 85,
+   "entry": 292.62,
+   "entry_day": "2026-12-18",
+   "charges": 29.5
+  },
+  {
+   "symbol": "JUNIORBEES",
+   "sleeve": "1 core index",
+   "qty": 19,
+   "entry": 787.55,
+   "entry_day": "2026-12-18",
+   "charges": 17.75
+  },
+  {
+   "symbol": "HEROMOTOCO",
+   "sleeve": "2 quality",
+   "qty": 1,
+   "entry": 5338.0,
+   "entry_day": "2026-12-18",
+   "charges": 6.33
+  },
+  {
+   "symbol": "IEX",
+   "sleeve": "2 quality",
+   "qty": 45,
+   "entry": 110.08,
+   "entry_day": "2026-12-18",
+   "charges": 5.88
+  },
+  {
+   "symbol": "KPITTECH",
+   "sleeve": "2 quality",
+   "qty": 9,
+   "entry": 554.0,
+   "entry_day": "2026-12-18",
+   "charges": 5.91
+  },
+  {
+   "symbol": "AJANTPHARM",
+   "sleeve": "2 quality",
+   "qty": 1,
+   "entry": 3357.3,
+   "entry_day": "2026-12-18",
+   "charges": 3.98
+  },
+  {
+   "symbol": "ICICIGI",
+   "sleeve": "2 quality",
+   "qty": 3,
+   "entry": 1650.0,
+   "entry_day": "2026-12-18",
+   "charges": 5.87
+  },
+  {
+   "symbol": "WAAREEENER",
+   "sleeve": "3 growth at a reasonable price",
+   "qty": 2,
+   "entry": 2119.0,
+   "entry_day": "2026-12-18",
+   "charges": 5.03
+  },
+  {
+   "symbol": "BLS",
+   "sleeve": "3 growth at a reasonable price",
+   "qty": 15,
+   "entry": 290.2,
+   "entry_day": "2026-12-18",
+   "charges": 5.16
+  },
+  {
+   "symbol": "NATCOPHARM",
+   "sleeve": "3 growth at a reasonable price",
+   "qty": 5,
+   "entry": 881.65,
+   "entry_day": "2026-12-18",
+   "charges": 5.23
+  },
+  {
+   "symbol": "MUTHOOTFIN",
+   "sleeve": "3 growth at a reasonable price",
+   "qty": 2,
+   "entry": 2464.4,
+   "entry_day": "2026-12-18",
+   "charges": 5.85
+  },
+  {
+   "symbol": "MOM30IETF",
+   "sleeve": "4 factor",
+   "qty": 240,
+   "entry": 31.18,
+   "entry_day": "2026-12-18",
+   "charges": 8.88
+  },
+  {
+   "symbol": "LOWVOLIETF",
+   "sleeve": "4 factor",
+   "qty": 325,
+   "entry": 23.05,
+   "entry_day": "2026-12-18",
+   "charges": 8.89
+  }
+ ],
+ "cash": 3562.19,
+ "nifty_entry": 25728.55,
+ "last_mark": {
+  "date": "2026-12-18",
+  "total": 99885.74,
+  "nifty": 25728.55
+ }
+}
