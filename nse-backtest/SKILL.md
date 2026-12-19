@@ -85,3 +85,14 @@ runs it as `fno.yml`.
 
 A backtest describes the past, not the future. Change rules between test
 runs, never to fit the test period. Not financial advice.
+
+## Long-term blends (index funds)
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/longterm.py" --fetch --dir data/idx --json longterm.json
+```
+
+- Tests long-term blends (core NIFTY 50 and Next 50, plus Quality 30, Value 20, Momentum 30, Low-Vol 30 and Midcap 150) on daily NAVs of real direct-plan index funds and ETFs from mfapi.in, so returns are after fund costs, include dividends and have no back-filled history.
+- Adds NIFTY 50 and Next 50 price history from Yahoo since 2007 for the core sleeve.
+- Reports CAGR, worst drop, longest time under water, rolling 3/5/7-year windows against NIFTY 50, and a ₹10,000 monthly SIP. Blends rebalance yearly; taxes ignored.
+- The `longterm-report` GitHub workflow runs it (cloud sandboxes can't reach these hosts).
