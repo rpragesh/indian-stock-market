@@ -1,0 +1,25 @@
+name: quality-screen
+# Screens NIFTY 500 for long-term quality and growth-at-a-reasonable-price stocks (Yahoo data). Analysis only: no orders, no secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-vi03xl]
+    paths: [".github/workflows/quality-screen.yml", "nse-backtest/quality_screen.py"]
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Screen
+        run: |
+          mkdir -p out
+          python3 nse-backtest/quality_screen.py ${SYMS:+--symbols $SYMS} --out out/screen.json | tee out/screen.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-screen
+          path: out/
+          retention-days: 30
