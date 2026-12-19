@@ -1,0 +1,21 @@
+{
+  "name": "Long-term paper portfolio (Buffett / Jhunjhunwala style)",
+  "capital": 100000,
+  "start": "2026-12-18",
+  "note": "Paper only. Entered at the 18 Dec 2026 close. Not financial advice.",
+  "holdings": [
+    {"symbol": "NIFTYBEES", "sleeve": "1 core index", "target": 25000, "why": "NIFTY 50 ETF"},
+    {"symbol": "JUNIORBEES", "sleeve": "1 core index", "target": 15000, "why": "NIFTY Next 50 ETF"},
+    {"symbol": "HEROMOTOCO", "sleeve": "2 quality", "target": 5400, "why": "ROE 17-22% every year, no debt, P/E 18.6"},
+    {"symbol": "IEX", "sleeve": "2 quality", "target": 5000, "why": "ROE 36-37%, no debt, P/E 19.9"},
+    {"symbol": "KPITTECH", "sleeve": "2 quality", "target": 5000, "why": "ROE 18-24%, sales +24%/yr, P/E 24"},
+    {"symbol": "AJANTPHARM", "sleeve": "2 quality", "target": 5000, "why": "ROE 17-22%, profit +22%/yr, no debt"},
+    {"symbol": "ICICIGI", "sleeve": "2 quality", "target": 5000, "why": "insurer, ROE 16-17%, profit +17%/yr"},
+    {"symbol": "WAAREEENER", "sleeve": "3 growth at a reasonable price", "target": 4500, "why": "profit +97%/yr, ROE 25%, PEG 0.17; cyclical solar"},
+    {"symbol": "BLS", "sleeve": "3 growth at a reasonable price", "target": 4500, "why": "profit +51%/yr, ROE 27%, P/E 17"},
+    {"symbol": "NATCOPHARM", "sleeve": "3 growth at a reasonable price", "target": 4500, "why": "profit +26%/yr, ROE 20%, P/E 11"},
+    {"symbol": "MUTHOOTFIN", "sleeve": "3 growth at a reasonable price", "target": 5000, "why": "gold loans, profit +43%/yr, ROE 20%, P/E 9"},
+    {"symbol": "MOM30IETF", "sleeve": "4 factor", "target": 7500, "why": "NIFTY200 Momentum 30 ETF"},
+    {"symbol": "LOWVOLIETF", "sleeve": "4 factor", "target": 7500, "why": "NIFTY100 Low Volatility 30 ETF"}
+  ]
+}

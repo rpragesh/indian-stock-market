@@ -1,0 +1,17 @@
+name: longterm-paper
+# Prices the long-term paper portfolio (Yahoo closes). Paper only: no orders, no secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-vi03xl]
+    paths: [".github/workflows/longterm-paper.yml", "paper-longterm/**"]
+jobs:
+  mark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Mark to market
+        run: python3 paper-longterm/track.py
