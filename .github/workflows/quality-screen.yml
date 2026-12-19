@@ -14,9 +14,10 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - name: Screen
+        env: {SYMS: "TITAN,INFY,HDFCBANK,ASIANPAINT,PIDILITIND"}
         run: |
           mkdir -p out
-          python3 nse-backtest/quality_screen.py --out out/screen.json | tee out/screen.txt
+          python3 nse-backtest/quality_screen.py ${SYMS:+--symbols $SYMS} --out out/screen.json | tee out/screen.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

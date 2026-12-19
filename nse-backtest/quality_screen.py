@@ -175,6 +175,10 @@ def main(argv=None):
         if i % 100 == 99:
             print("  %d done" % (i + 1))
     print("with 3+ years of results: %d (failed %d)" % (len(rows), fails))
+    for k in ("roe_min", "sales_growth", "profit_growth", "pe", "peg", "debt_eq", "cash_conv"):
+        print("  missing %-13s %d" % (k, sum(m[k] is None for m in rows)))
+    for m in rows[:3]:
+        print("  sample", json.dumps({k: v for k, v in m.items()}, default=str)[:400])
     q = sorted([m for m in rows if m["quality"]], key=score_quality, reverse=True)
     g = sorted([m for m in rows if m["garp"]], key=score_garp, reverse=True)
     for title, lst in (("QUALITY", q), ("GARP", g)):
