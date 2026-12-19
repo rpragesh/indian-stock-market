@@ -61,8 +61,9 @@ INDICES.update({k: (v, 0.0020) for k, v in YAHOO.items()})  # price index: take 
 BLENDS = {
     "plan: 4 sleeves": {"NIFTY50": 0.25, "NEXT50": 0.15, "QUALITY30": 0.25, "VALUE20": 0.10,
                         "MIDCAP150": 0.10, "MOMENTUM30": 0.075, "LOWVOL30": 0.075},
-    "plan without momentum (longer history)": {"NIFTY50": 0.30, "NEXT50": 0.15, "QUALITY30": 0.25,
-                                               "VALUE20": 0.10, "MIDCAP150": 0.10, "LOWVOL30": 0.10},
+    "plan, value + low-vol in place of quality (from 2019)": {"NIFTY50": 0.30, "NEXT50": 0.15, "VALUE20": 0.15,
+                                                              "MIDCAP150": 0.20, "LOWVOL30": 0.20},
+    "core + value + low-vol (from 2018)": {"NIFTY50": 0.40, "NEXT50": 0.15, "VALUE20": 0.20, "LOWVOL30": 0.25},
     "factor mix (quality + value + low-vol)": {"QUALITY30": 1 / 3, "VALUE20": 1 / 3, "LOWVOL30": 1 / 3},
     "NIFTY 50 + Next 50 (70/30)": {"NIFTY50": 0.7, "NEXT50": 0.3},
     "long: NIFTY 50 + Next 50 (70/30)": {"NIFTY50_LONG": 0.7, "NEXT50_LONG": 0.3},
