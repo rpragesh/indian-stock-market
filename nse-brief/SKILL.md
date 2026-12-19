@@ -44,6 +44,14 @@ The score is fixed, not judgement: triggered (30) beats forming (20); plus
 trading over VWAP, 3 for a positive replay (minus 3 for a negative one);
 minus 10 for a BLOCK and 2 for a big filing today.
 
+Each pick also shows how **in play** the stock is: its first 5-minute bar's
+volume against that bar's 14-session average, and the gap. Stocks trading at
+1.5x or more score higher. With `orb_min_open_rvol` set in config (for
+example 2), an opening-range breakout on a stock below that is BLOCKed: plain
+breakouts on ordinary days lost money in the edge test. A filing from the
+last day is shown with its tone; a negative one BLOCKs the long
+(`block_negative_news`, default true) and a positive one scores higher.
+
 With `block_negative_replay: true` in config, a pick whose replay averages a
 net loss is a BLOCK too, with the replay average given as the reason.
 

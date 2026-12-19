@@ -5,9 +5,21 @@ Reads NSE's public announcements feed (nsearchives.nseindia.com), keeps the
 companies on your watchlist (nse/config.json "watchlist", plus --names),
 and tags each filing: results, orders, deals, fund raising, ratings,
 management exits, defaults, regulator action, exchange queries, dividends
-and splits, or routine.
+and splits, or routine. Each filing also gets:
+
+    tone      positive, negative, or unknown, from words in the subject that
+              usually cut one way (an order win, a rating downgrade, a CFO
+              resigning, a USFDA warning letter). Results stay "unknown": read
+              the numbers (nse-results).
+    session   when it landed: pre-open, market hours or after close, and the
+              trading day it first hits (after 15:30 means the next one)
+
+--catalysts lists every company with a high- or medium-impact filing since the
+last close, positive first: the news half of a "stocks in play" list. Pair it
+with opening volume (nse-brief does) before trading any of them.
 
     python3 news.py                              # watchlist, last 24 hours
+    python3 news.py --catalysts                  # every company: fresh catalysts since the last close
     python3 news.py --names "Tata Steel,SBIN" --hours 72
     python3 news.py --all --hours 2              # every company, high-impact only
     python3 news.py --file saved.xml --json
@@ -47,6 +59,57 @@ TAGS = [
                        r"compliance certificate|secretarial|shareholding pattern|book closure|postal ballot|agm|e-?voting"),
 ]
 IMPACT_RANK = {"high": 0, "medium": 1, "low": 2, "other": 3}
+
+# Words that usually cut one way. Checked in order: the first group that matches wins.
+TONES = [
+    ("positive", r"revocation of pledge|release of pledge|pledge (released|revoked)|withdrawal of (the )?(sebi|show cause)"),
+    ("negative", r"downgrade|negative watch|outlook (revised )?to negative|default|insolvency|nclt|\bcirp\b|winding up|"
+                 r"penalty|show cause|search and seizure|\braid\b|income tax (search|survey)|enforcement directorate|fraud|"
+                 r"forensic audit|resign|cessation|invocation of pledge|creation of pledge|pledge of shares|"
+                 r"fire (at|in|incident)|accident|explosion|\bstrike\b|lock-?out|shut ?down|suspension of (operations|production|plant)|"
+                 r"tax demand|demand notice|demand order|gst demand|warning letter|import alert|form 483|"
+                 r"(termination|cancell?ation) of (the )?(order|contract)|recall of|loss of (order|contract|licen)"),
+    ("positive", r"upgrade|positive (watch|outlook)|award(ed)? of (an )?order|awarded (an )?order|bagging|receipt of (an )?order|"
+                 r"order (win|received|inflow)|letter of (award|intent)|contract (win|award)|buy-?back|\bbonus\b|"
+                 r"stock split|sub-division|special dividend|usfda approval|approval (from|by) (the )?(usfda|dcgi|ema|cdsco)|"
+                 r"establishment inspection report|\beir\b|zero observations|nil observations|commission(ing|ed)|"
+                 r"commercial (production|operation)|capacity expansion|\blaunch|record (revenue|order|sales)"),
+]
+TONE_RANK = {"positive": 0, "negative": 1, "unknown": 2}
+
+
+def tone_of(text, tag=None):
+    """positive / negative / unknown, from wording only. Results and plain board meetings stay unknown."""
+    t = text.lower()
+    for tone, pat in TONES:
+        if re.search(pat, t):
+            return tone
+    if tag in ("default", "regulator"):
+        return "negative"
+    return "unknown"
+
+
+def session_of(pub, cfg=None):
+    """(when, trading day it first hits) for a filing time: pre-open, market hours, after close or holiday."""
+    if pub is None:
+        return None, None
+    cfg = cfg or {}
+    hm = pub.strftime("%H:%M")
+    day = pub.date()
+    if market.is_trading_day(day, cfg) and hm < "09:15":
+        return "pre-open", day.isoformat()
+    if market.is_trading_day(day, cfg) and hm <= "15:30":
+        return "market hours", day.isoformat()
+    nxt = day + dt.timedelta(days=1)
+    while not market.is_trading_day(nxt, cfg):
+        nxt += dt.timedelta(days=1)
+    return ("after close" if market.is_trading_day(day, cfg) else "holiday"), nxt.isoformat()
+
+
+def symbol_of(item):
+    """NSE symbol when the feed carries one: BSE's NSURL ends .../<symbol>/<code>/. Else None."""
+    m = re.search(r"/([a-z0-9&-]+)/\d{6}/?$", item.get("nsurl") or "")
+    return m.group(1).upper() if m else None
 
 
 def classify(text):
@@ -99,7 +162,7 @@ def bse_items(data):
         out.append({"exchange": "BSE", "company": (r.get("SLONGNAME") or "").strip(), "subject": subj,
                     "extra": " ".join(str(r.get(k) or "") for k in ("NEWSSUB", "CATEGORYNAME", "SUBCATNAME")),
                     "pub": pub, "pub_raw": when, "link": feeds.BSE_ATTACH + att if att else (r.get("NSURL") or None),
-                    "bse_code": str(r.get("SCRIP_CD") or "")})
+                    "bse_code": str(r.get("SCRIP_CD") or ""), "nsurl": r.get("NSURL") or ""})
     return out
 
 
@@ -124,7 +187,7 @@ def bse_fetch(now, hours, codes=None, max_pages=10, file=None):
     return out
 
 
-def filter_items(items, names, now, hours=24, everyone=False, min_impact="other"):
+def filter_items(items, names, now, hours=24, everyone=False, min_impact="other", cfg=None):
     cutoff = now.replace(tzinfo=None) - dt.timedelta(hours=hours)
     out, seen = [], set()
     for it in items:
@@ -140,9 +203,12 @@ def filter_items(items, names, now, hours=24, everyone=False, min_impact="other"
         if key in seen:
             continue  # the same filing on both exchanges
         seen.add(key)
-        out.append({"exchange": it["exchange"], "company": it["company"], "subject": it["subject"], "tag": tag,
-                    "impact": impact, "time": pub.strftime("%Y-%m-%d %H:%M") if pub else it["pub_raw"],
-                    "link": it["link"]})
+        when, hits = session_of(pub, cfg)
+        out.append({"exchange": it["exchange"], "company": it["company"], "symbol": symbol_of(it),
+                    "subject": it["subject"], "tag": tag, "impact": impact,
+                    "tone": tone_of(it["subject"] + " " + it["extra"], tag),
+                    "time": pub.strftime("%Y-%m-%d %H:%M") if pub else it["pub_raw"],
+                    "session": when, "hits_session": hits, "link": it["link"]})
     out.sort(key=lambda x: (IMPACT_RANK[x["impact"]], -int(re.sub(r"\D", "", x["time"]) or 0)))
     return out
 
@@ -153,12 +219,53 @@ def run(text, names, now, hours=24, everyone=False, min_impact="other", bse=None
     return filter_items(items, names, now, hours, everyone, min_impact)
 
 
+def last_close(now, cfg=None):
+    """15:30 IST on the last trading day that has closed by `now`."""
+    cfg = cfg or {}
+    d = now.date()
+    if not (market.is_trading_day(d, cfg) and now.strftime("%H:%M") >= "15:30"):
+        d -= dt.timedelta(days=1)
+        while not market.is_trading_day(d, cfg):
+            d -= dt.timedelta(days=1)
+    return dt.datetime.combine(d, dt.time(15, 30))
+
+
+def catalysts(items, now, cfg=None, min_impact="medium"):
+    """Every company's high/medium filings since the last close: positive first, then negative, then unknown."""
+    now = now.replace(tzinfo=None)
+    since = last_close(now, cfg)
+    hours = int((now - since).total_seconds() // 3600) + 1
+    rows = [r for r in filter_items(items, [], now, hours, True, min_impact, cfg)
+            if r["time"] >= since.strftime("%Y-%m-%d %H:%M")]
+    rows.sort(key=lambda r: (TONE_RANK[r["tone"]], IMPACT_RANK[r["impact"]], r["time"]))
+    return rows, since
+
+
+def describe_catalysts(rows, since):
+    out = ["Catalysts since the close of %s 15:30 IST: %d filings" % (since.strftime("%Y-%m-%d"), len(rows))]
+    heads = {"positive": "Positive wording", "negative": "Negative wording",
+             "unknown": "Read first (results, deals, board outcomes)"}
+    for tone in ("positive", "negative", "unknown"):
+        grp = [r for r in rows if r["tone"] == tone]
+        if not grp:
+            continue
+        out.append("%s (%d):" % (heads[tone], len(grp)))
+        for r in grp:
+            out.append("  [%s/%s] %s %s%s: %s" % (r["impact"], r["tag"], r["time"], r["company"],
+                                                 " (%s)" % r["symbol"] if r.get("symbol") else "", r["subject"][:140]))
+    if not rows:
+        out.append("  Nothing high or medium impact filed.")
+    out.append("Tone is a word match on the subject, not a reading of the filing. A catalyst only matters if the stock "
+               "also trades far above its usual opening volume (nse-brief shows that). Not financial advice.")
+    return "\n".join(out)
+
+
 def describe(rows, hours, names, everyone):
     who = "all companies" if everyone else ", ".join(names) or "(empty watchlist)"
     out = ["Announcements, last %d hours, %s: %d" % (hours, who, len(rows))]
     for r in rows:
-        out.append("  [%s/%s] %s %s  %s: %s" % (r["impact"], r["tag"], r["exchange"], r["time"], r["company"],
-                                                r["subject"][:160]))
+        out.append("  [%s/%s/%s] %s %s (%s)  %s: %s" % (r["impact"], r["tag"], r["tone"], r["exchange"], r["time"],
+                                                     r["session"] or "time unknown", r["company"], r["subject"][:160]))
         if r["link"]:
             out.append("      %s" % r["link"])
     if not rows:
@@ -171,6 +278,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="NSE and BSE announcements for your watchlist.")
     ap.add_argument("--names", help="extra company names or symbols, comma separated")
     ap.add_argument("--all", action="store_true", help="every company (pair with --min-impact high)")
+    ap.add_argument("--catalysts", action="store_true",
+                    help="every company's high and medium filings since the last close, positive first")
     ap.add_argument("--min-impact", choices=("high", "medium", "low", "other"), default=None)
     ap.add_argument("--hours", type=int, default=24)
     ap.add_argument("--exchange", choices=("nse", "bse", "both"), default="both")
@@ -193,7 +302,7 @@ def main(argv=None):
             notes.append("Could not reach NSE's announcements feed (%s). Save %s from a browser and pass --file." % (
                 e, feeds.URLS["announcements"]))
     if a.exchange in ("bse", "both"):
-        codes = None if (a.all or extra) else [str(c) for c in (cfg.get("bse_codes") or {}).values()] or None
+        codes = None if (a.all or a.catalysts or extra) else [str(c) for c in (cfg.get("bse_codes") or {}).values()] or None
         try:
             bse = bse_fetch(now, a.hours, codes, a.bse_pages, a.bse_file)
         except (OSError, ValueError) as e:
@@ -202,6 +311,16 @@ def main(argv=None):
     if text is None and not bse and notes:
         print("\n".join(notes))
         return 1
+    if a.catalysts:
+        items = (nse_items(text) if text else []) + (bse or [])
+        rows, since = catalysts(items, now, cfg, a.min_impact or "medium")
+        if a.json:
+            print(json.dumps({"since": since.strftime("%Y-%m-%d %H:%M"), "filings": rows, "notes": notes}, indent=2))
+        else:
+            print(describe_catalysts(rows, since))
+            for n in notes:
+                print(n)
+        return 0
     min_impact = a.min_impact or ("high" if a.all else "other")
     rows = run(text, names, now, a.hours, a.all, min_impact, bse)
     if a.json:

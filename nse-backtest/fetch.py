@@ -9,6 +9,7 @@ sandboxes often can't reach these hosts.
     python3 fetch.py --out data/60m --interval 60m --range 730d         # free (Yahoo): 1-hour bars, about 2 years
     python3 fetch.py --out data/1d  --interval 1d  --range 5y           # free (Yahoo): daily bars
     python3 fetch.py --universe nifty100 ...                            # NIFTY 100 from niftyindices.com (default)
+    python3 fetch.py --universe nifty500 ...                            # or nifty200 / nifty500, for "stocks in play" tests
     python3 fetch.py --symbols INFY,SBIN,HDFCBANK ...                    # or your own list
 
 NIFTY 50 itself is saved as NIFTY.csv. Files use the pack's candle format
@@ -35,7 +36,8 @@ import urllib.request
 
 UA = {"User-Agent": "Mozilla/5.0 (compatible; nse-backtest/1.0)"}
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
-NIFTY100_URL = "https://niftyindices.com/IndexConstituent/ind_nifty100list.csv"
+INDEX_LIST_URL = "https://niftyindices.com/IndexConstituent/ind_%slist.csv"
+INDEX_LISTS = {"nifty100": 90, "nifty200": 180, "nifty500": 450}  # list name -> fewest rows we accept
 FALLBACK = ["ADANIGREEN", "AXISBANK", "BHARTIARTL", "ETERNAL", "HAL", "HDFCBANK", "ICICIBANK", "INFY", "LT",
             "MOTHERSON", "NTPC", "POWERGRID", "RELIANCE", "SBIN", "TATACONSUM", "TATASTEEL", "TECHM"]
 INDEX = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "INDIAVIX": "^INDIAVIX"}
@@ -54,14 +56,14 @@ def get(url, tries=4):
 
 
 def universe(name):
-    if name == "nifty100":
+    if name in INDEX_LISTS:
         try:
-            text = get(NIFTY100_URL).decode("utf-8", "replace")
+            text = get(INDEX_LIST_URL % name).decode("utf-8", "replace")
             syms = [row["Symbol"].strip() for row in csv.DictReader(io.StringIO(text)) if row.get("Symbol")]
-            if len(syms) >= 90:
+            if len(syms) >= INDEX_LISTS[name]:
                 return syms
         except Exception as e:
-            print("NIFTY 100 list unavailable (%s); using the 17-stock paper list" % e, file=sys.stderr)
+            print("%s list unavailable (%s); using the 17-stock paper list" % (name, e), file=sys.stderr)
     return list(FALLBACK)
 
 
@@ -101,7 +103,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="folder for SYMBOL.csv files")
     ap.add_argument("--interval", default="5m", help="5m, 15m, 60m or 1d")
     ap.add_argument("--range", default="60d", help="60d, 730d, 1y, 5y ...")
-    ap.add_argument("--universe", default="nifty100", help="nifty100 or paper (the 17 stocks)")
+    ap.add_argument("--universe", default="nifty100", help="nifty100, nifty200, nifty500, or paper (the 17 stocks)")
     ap.add_argument("--symbols", help="comma-separated NSE symbols; overrides --universe")
     ap.add_argument("--no-index", action="store_true", help="skip NIFTY and India VIX")
     ap.add_argument("--pause", type=float, default=0.4, help="seconds between requests")

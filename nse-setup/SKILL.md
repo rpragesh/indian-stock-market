@@ -56,6 +56,8 @@ the defaults when they have no view.
 - **paper_capital_inr**: the pretend money for paper trades (₹1,00,000).
 - **tick_size**: the price step orders round to (0.05). Check it on the exchange for low-priced stocks.
 - **max_loss_per_trade_inr**, **max_daily_loss_inr**, **max_trades_per_day**, **max_open_positions**, **max_position_pct**, **cash_buffer_pct**, **min_reward_risk**: the limits nse-budget and nse-risk enforce.
+- **block_negative_news**: `true` by default. nse-brief marks a long BLOCK when the stock filed something with negative wording in the last day (a downgrade, a resignation, a regulator order).
+- **orb_min_open_rvol**: `0` (off) by default. When set, say to `2`, nse-brief BLOCKs an opening-range breakout unless the stock's first 5-minute volume is at least that many times its 14-session average ("in play").
 - **block_negative_replay**: `false` by default. When `true`, nse-brief marks a pick BLOCK if its replay (nse-timemachine) averages a net loss, even when the reward:risk passes.
 - **no_entries_before** / **no_entries_after**: the entry window, IST (09:30 to 14:45). The first 15 minutes after the 09:15 open are noisy.
 - **square_off_time**: leave `null` to use the broker's time from `brokers.json`, or set it (for example `"15:20"`) when the broker changes it. **exit_buffer_minutes** (10) puts "flat by" that many minutes earlier, so we exit before the broker's auto square-off and its ₹50 fee.

@@ -8,9 +8,14 @@ From the candles and connector answers Claude has saved under nse/, it:
 3. sizes it after charges against your limits (nse-budget),
 4. runs your PASS/BLOCK rules on it (nse-risk),
 5. replays it on past sessions when enough candles are saved (nse-timemachine),
-6. flags any high-impact NSE filing today (nse-news),
-7. ranks them and keeps the top 10, and
-8. for each index or F&O stock with saved option data, turns its best setup,
+6. flags any high- or medium-impact NSE filing in the last day, with its tone
+   (nse-news); a negative one BLOCKs the long (config block_negative_news),
+7. measures how "in play" each stock is: its first 5-minute bar's volume
+   against the same bar's 14-session average, and the gap (inplay.py); with
+   config orb_min_open_rvol set, an opening-range breakout on a stock below
+   that is BLOCKed,
+8. ranks them and keeps the top 10, and
+9. for each index or F&O stock with saved option data, turns its best setup,
    bullish or bearish, into an option-buying plan (nse-options): which CE or PE,
    entry, stop and target on the premium, and how many lots.
 
@@ -53,6 +58,7 @@ tm = _load("nse-timemachine", "timemachine")
 opt = _load("nse-options", "options")
 news = _load("nse-news", "news")
 import feeds  # noqa: E402
+import inplay as IP  # noqa: E402
 import runlog  # noqa: E402
 
 STATE_POINTS = {"triggered": 30, "forming": 20}
@@ -80,14 +86,14 @@ def names_for(cfg):
 
 
 def filings_today(cfg, now, names):
-    """High-impact NSE filings in the last 24 hours, by symbol. ({}, note) when the feed can't be read."""
+    """High- and medium-impact NSE filings in the last 24 hours, by symbol. ({}, note) when the feed can't be read."""
     try:
         text = feeds.fetch("announcements")
     except OSError as e:
         return {}, "news not checked: could not reach NSE's announcements feed (%s)" % e
     out = {}
     for sym, name in names.items():
-        rows = news.run(text, [name, sym], now, hours=24, min_impact="high")
+        rows = news.run(text, [name, sym], now, hours=24, min_impact="medium")
         if rows:
             out[sym] = rows
     return out, None
@@ -126,6 +132,14 @@ def plan_hit(cfg, h, now, journal, bars_, target, runs):
                              "past_fired": (t.get("history_summary") or {}).get("fired")}
         except ValueError as e:
             row["replay_note"] = str(e)
+    ip = IP.of_bars(bars_, now.strftime("%Y-%m-%d"))
+    row.update(open_rvol=ip["open_rvol"], gap_pct=ip["gap_pct"])
+    need = float(cfg.get("orb_min_open_rvol") or 0)
+    if need and h["setup"] in ("orb", "orb5") and (ip["open_rvol"] or 0) < need:
+        row["verdict"] = "BLOCK"
+        row["blocks"] = list(row["blocks"]) + [
+            "not in play: first 5-minute volume %sx usual, under %.1fx (plain breakouts lost money in the edge test)" % (
+                "?" if ip["open_rvol"] is None else "%.1f" % ip["open_rvol"], need)]
     rp = row.get("replay")
     if cfg.get("block_negative_replay") and rp and rp["expected_net"] < 0:
         row["verdict"] = "BLOCK"
@@ -135,7 +149,8 @@ def plan_hit(cfg, h, now, journal, bars_, target, runs):
 
 
 def score(row):
-    """Higher is better. Triggered beats forming; then net reward:risk, volume, VWAP and the replay."""
+    """Higher is better. Triggered beats forming; then net reward:risk, volume, how in play it is, VWAP,
+    the replay and the news."""
     s = STATE_POINTS[row["state"]] + 3 * min(row.get("reward_risk_net") or 0, 4)
     s += 2 if row.get("volume_ok") else 0
     s += 1 if row.get("vwap") and row.get("last", 0) > row["vwap"] else 0
@@ -144,8 +159,14 @@ def score(row):
         s += 3 if rp["expected_net"] > 0 else -3
     if row.get("verdict") == "BLOCK":
         s -= 10
-    if row.get("news"):
-        s -= 2   # a big filing today makes the move less predictable, either way
+    rv = row.get("open_rvol") or 0
+    if rv >= 1.5:
+        s += min(rv, 4)   # a stock trading far above its usual opening volume: the only place breakouts have a chance
+    tone = row.get("news_tone")
+    if tone == "positive":
+        s += 2   # a positive catalyst behind a long
+    elif row.get("news"):
+        s -= 2   # results or a big unknown filing: the move is less predictable, either way
     return round(s, 2)
 
 
@@ -166,7 +187,15 @@ def run(cfg, date, at, now, top=10, target="2R", runs=2000, with_news=True):
             notes.append(note)
         for r in rows:
             if r["symbol"] in flags:
-                r["news"] = ["%s: %s" % (x["tag"], x["subject"][:90]) for x in flags[r["symbol"]]]
+                fl = flags[r["symbol"]]
+                r["news"] = ["%s, %s, %s: %s" % (x["tag"], x["tone"], x.get("session") or "time unknown", x["subject"][:90])
+                             for x in fl]
+                tones = set(x["tone"] for x in fl)
+                r["news_tone"] = "negative" if "negative" in tones else ("positive" if "positive" in tones else "unknown")
+                if r["news_tone"] == "negative" and cfg.get("block_negative_news", True) and "verdict" in r:
+                    r["verdict"] = "BLOCK"
+                    r["blocks"] = list(r.get("blocks") or []) + [
+                        "negative filing: %s" % "; ".join(x["subject"][:70] for x in fl if x["tone"] == "negative")]
     live = [r for r in rows if "dropped" not in r]
     for r in live:
         r["score"] = score(r)
@@ -234,6 +263,9 @@ def describe(b, fno_top=3):
             i, r["symbol"], scan_name(r["setup"]), r["state"].upper(), r["score"],
             "PASS" if r["verdict"] == "PASS" else "BLOCK"))
         out.append("    %s" % r["why"])
+        if r.get("open_rvol") is not None:
+            out.append("    in play: first 5-minute volume %.1fx usual%s" % (
+                r["open_rvol"], ", gap %+.1f%%" % r["gap_pct"] if r.get("gap_pct") is not None else ""))
         out.append("    %s %.2f, stop %.2f, target %.2f, flat by %s; %d shares (%s)" % (
             "buy at" if r["state"] == "triggered" else "buy only on a close above", r["entry"], r["stop"],
             r["target"], r["flat_by"], r["qty"], _inr(r["value"])))
@@ -246,7 +278,7 @@ def describe(b, fno_top=3):
         for blk in r.get("blocks") or []:
             out.append("    blocked: %s" % blk)
         for n in r.get("news") or []:
-            out.append("    filing today: %s" % n)
+            out.append("    filing: %s" % n)
     if b["more"]:
         out.append("  Also: " + ", ".join("%s (%s %s)" % (r["symbol"], r["setup"], r["state"]) for r in b["more"]))
     if b["dropped"]:

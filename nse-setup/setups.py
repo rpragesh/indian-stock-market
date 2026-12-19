@@ -83,6 +83,29 @@ def orb(today, p, tick, history=None):
                 bar=today[-1]["hm"], why="inside the opening range %.2f to %.2f" % (lo, hi))
 
 
+def orb5(today, p, tick, history=None):
+    """Five-minute opening-range breakout, the "stocks in play" version: the first 5-minute bar must close
+    green (up), then a close above its high. Stop at the first bar's low; edge.py and nse-brief can swap in
+    a stop at a share of the daily ATR instead. Meant for stocks trading far above their usual opening volume
+    (see inplay.py); on ordinary stocks it is the same coin flip as orb."""
+    if not today:
+        return None
+    first = today[0]
+    if first["hm"] != "09:15":
+        return None
+    if first["c"] <= first["o"]:
+        return {"setup": "orb5", "state": "failed", "trigger": None, "entry": None, "stop": None, "bar": first["hm"],
+                "stop_rule": "or-low", "or_high": first["h"], "or_low": first["l"],
+                "why": "the first 5-minute bar closed %s, so no long breakout today" % (
+                    "red" if first["c"] < first["o"] else "flat")}
+    q = dict(p, or_minutes=5)
+    r = orb(today, q, tick, history)
+    if not r:
+        return None
+    r = dict(r, setup="orb5", stop=nselib.to_tick(r["or_low"] - tick, tick, "down"), stop_rule="or-low")
+    return r
+
+
 def _flag_at(bars_, p, tick):
     """A pole then a tight flag, in bars_ (all closed). Returns (pole_lo, pole_hi, flag) or None."""
     if len(bars_) < 4:
@@ -478,6 +501,9 @@ def bull_trap(today, p, tick, history=None):
     return _bear("bull_trap", today, p, tick, history)
 
 
+# Setups under test: never in the default scan; ask for them by name (edge.py --setups orb5, scan --setups orb5).
+EXPERIMENTAL = {"orb5": orb5}
+
 BEAR_DETECTORS = {"orb_down": orb_down, "bear_flag": bear_flag, "fade": fade, "bull_trap": bull_trap,
                   "ob_down": ob_down}
 
@@ -485,6 +511,8 @@ BEAR_DETECTORS = {"orb_down": orb_down, "bear_flag": bear_flag, "fade": fade, "b
 def detect(today, p, tick, history=None, which=None, bearish=False):
     """Setups in today's closed bars: the long ones, plus the bearish mirrors when asked (for puts)."""
     table = dict(DETECTORS, **BEAR_DETECTORS) if bearish else DETECTORS
+    if which:
+        table = dict(table, **EXPERIMENTAL)
     out = []
     for name in (which or table):
         r = table[name](today, p, tick, history)

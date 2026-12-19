@@ -28,6 +28,18 @@ python3 "${CLAUDE_SKILL_DIR}/size.py" --write              # write nse/order.jso
 python3 "${CLAUDE_SKILL_DIR}/size.py" --max-loss 300       # try a different max loss for this run only
 ```
 
+## Can a daily target work?
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/goal.py" --capital 20000 --goal 100                        # Zerodha, no leverage, 1 trade a day
+python3 "${CLAUDE_SKILL_DIR}/goal.py" --capital 20000 --goal 200 --broker groww --leverage 5
+```
+
+Says what a rupees-a-day goal demands after charges: the charges a trade and
+a year, the average move each trade must net, the yearly return it implies,
+and the expectancy and win rate needed. Arithmetic only: whether any setup
+delivers that is the edge report's job (nse-backtest).
+
 ## How the size is found
 
 | limit | shares allowed |
