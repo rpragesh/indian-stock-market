@@ -40,7 +40,7 @@ import urllib.request
 # have bought, already after the fund's costs and tracking error, with
 # dividends reinvested, and they only exist from launch (no back-filled history).
 FUNDS = {
-    "NIFTY50": ("nifty 50 index", "NIFTY 50 index fund"),
+    "NIFTY50": ("nifty 50 index|uti nifty 50|uti nifty index|icici prudential nifty 50 index|hdfc nifty 50 index|nifty 50 index fund", "NIFTY 50 index fund"),
     "NEXT50": ("nifty next 50 index", "NIFTY Next 50 index fund"),
     "MIDCAP150": ("midcap 150 index", "NIFTY Midcap 150 index fund"),
     "QUALITY30": ("quality 30", "Quality 30 (NIFTY 100 or 200) fund"),
@@ -98,13 +98,20 @@ def nav_history(code):
     return data.get("meta", {}).get("scheme_name", ""), out
 
 
-def pick_fund(words):
-    """The oldest fund whose name has every search word, in a growth/direct or ETF form, with steady daily NAVs."""
-    found = json.loads(get("https://api.mfapi.in/mf/search?q=" + urllib.parse.quote(words)))
+def pick_fund(queries):
+    """The oldest fund matching one of the |-separated searches, in a growth/direct or ETF form, with steady daily NAVs."""
+    found, seen = [], set()
+    for words in queries.split("|"):
+        for x in json.loads(get("https://api.mfapi.in/mf/search?q=" + urllib.parse.quote(words))):
+            if x["schemeCode"] not in seen:
+                seen.add(x["schemeCode"])
+                found.append((words, x))
     best = None
-    for x in found:
-        name = x["schemeName"].lower()
+    for words, x in found:
+        name = x["schemeName"].lower().replace("-", " ")
         if any(w not in name for w in words.split()) or any(s in name for s in SKIP):
+            continue
+        if "next" in name and "next" not in words:
             continue
         if "etf" not in name and not ("direct" in name and "growth" in name):
             continue
@@ -125,8 +132,11 @@ def pick_fund(words):
     return best
 
 
-def yahoo(ticker):
-    url = "https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=1d&range=max" % urllib.parse.quote(ticker)
+def yahoo(ticker, start_year):
+    p1 = int(dt.datetime(start_year, 1, 1, tzinfo=dt.timezone.utc).timestamp())
+    p2 = int(time.time())
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=1d&period1=%d&period2=%d" % (
+        urllib.parse.quote(ticker), p1, p2)
     res = json.loads(get(url))["chart"]["result"][0]
     closes = res["indicators"]["quote"][0]["close"]
     out = {}
@@ -166,7 +176,7 @@ def fetch(dirpath, start_year, end):
         ok += 1
     for fname, ticker in YAHOO.items():
         try:
-            s = {d: v for d, v in yahoo(ticker).items() if d.year >= start_year}
+            s = {d: v for d, v in yahoo(ticker, start_year).items() if d.year >= start_year}
             save(dirpath, fname, s, "PRICE", "Yahoo " + ticker)
             ok += 1
         except Exception as e:
