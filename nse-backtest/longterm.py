@@ -2,20 +2,22 @@
 """nse-backtest longterm: does a long-term, multi-strategy index blend beat NIFTY 50?
 
 Tests the "four sleeves" plan (core index, quality, value, momentum and
-low-volatility factor indices) on NSE's own index history. Index history is
-built from each index's real past members, so this test avoids the
-survivorship bias that flattered the single-stock momentum test.
+low-volatility) on the daily NAVs of real index funds and ETFs (mfapi.in).
+A fund NAV is what you could really have bought: after the fund's costs, with
+dividends reinvested, and only from its launch, so there is no back-filled
+index history. Indices are built from their real past members, so this also
+avoids the survivorship bias that flattered the single-stock momentum test.
+NIFTY 50 and Next 50 also get a longer price-only history from Yahoo.
 
-    python3 longterm.py --fetch --dir data/idx            # download total-return index history (niftyindices.com)
+    python3 longterm.py --fetch --dir data/idx            # download fund NAVs and index history
     python3 longterm.py --dir data/idx --json out.json    # run the report
 
-What it reports, after fund costs (expense ratio taken off every day):
-- each index alone and each blend: CAGR, worst drop, longest time under water;
+What it reports:
+- each fund alone and each blend: CAGR, worst drop, longest time under water;
 - every rolling 3-, 5- and 7-year window (one start a month): how often the
   blend beat NIFTY 50, its median and worst CAGR;
 - a ₹10,000 monthly SIP: what it grew to, and its internal rate of return;
-- a "live only" split from --live-from, because factor indices launched
-  between 2014 and 2020 and their earlier history is back-calculated.
+- a split from --live-from, the stretch when every fund existed.
 
 Blends are rebalanced to target weights once a year. Taxes are ignored.
 Analysis only: it never places orders. Not financial advice.
@@ -30,19 +32,27 @@ import math
 import os
 import sys
 import time
+import urllib.parse
 import urllib.request
 
-# file name -> (niftyindices name, yearly fund cost used, approx. launch year)
-INDICES = {
-    "NIFTY50": ("NIFTY 50", 0.0020, 1996),
-    "NEXT50": ("NIFTY NEXT 50", 0.0030, 1997),
-    "MIDCAP150": ("NIFTY MIDCAP 150", 0.0030, 2016),
-    "QUALITY30": ("NIFTY200 QUALITY 30", 0.0045, 2016),
-    "VALUE20": ("NIFTY50 VALUE 20", 0.0040, 2017),
-    "MOMENTUM30": ("NIFTY200 MOMENTUM 30", 0.0045, 2020),
-    "LOWVOL30": ("NIFTY ALPHA LOW-VOLATILITY 30", 0.0045, 2017),
-    "EQUAL100": ("NIFTY100 EQUAL WEIGHT", 0.0040, 2017),
+# file name -> (search words for a real index fund or ETF on mfapi.in, label).
+# Fund NAVs are used instead of index values: they are what you could really
+# have bought, already after the fund's costs and tracking error, with
+# dividends reinvested, and they only exist from launch (no back-filled history).
+FUNDS = {
+    "NIFTY50": ("nifty 50 index", "NIFTY 50 index fund"),
+    "NEXT50": ("nifty next 50 index", "NIFTY Next 50 index fund"),
+    "MIDCAP150": ("midcap 150 index", "NIFTY Midcap 150 index fund"),
+    "QUALITY30": ("quality 30", "Quality 30 (NIFTY 100 or 200) fund"),
+    "VALUE20": ("value 20", "NIFTY50 Value 20 fund"),
+    "MOMENTUM30": ("momentum 30", "NIFTY200 Momentum 30 fund"),
+    "LOWVOL30": ("low volatility 30", "NIFTY100 Low Volatility 30 fund"),
+    "EQUAL100": ("nifty 100 equal weight", "NIFTY100 Equal Weight fund"),
 }
+# Long price-only history from Yahoo (no dividends), for the core sleeve only.
+YAHOO = {"NIFTY50_LONG": "^NSEI", "NEXT50_LONG": "^NSMIDCP", "NIFTY100_LONG": "^CNX100"}
+INDICES = {k: (v[1], 0.0) for k, v in FUNDS.items()}
+INDICES.update({k: (v, 0.0020) for k, v in YAHOO.items()})  # price index: take off a typical index-fund cost
 
 # Blends to test. Weights sum to 1. The plan's stock sleeves are stood in for
 # by indices: quality compounders -> Quality 30, growth at a reasonable price
@@ -51,121 +61,123 @@ INDICES = {
 BLENDS = {
     "plan: 4 sleeves": {"NIFTY50": 0.25, "NEXT50": 0.15, "QUALITY30": 0.25, "VALUE20": 0.10,
                         "MIDCAP150": 0.10, "MOMENTUM30": 0.075, "LOWVOL30": 0.075},
-    "factor mix (Q+V+M+LV)": {"QUALITY30": 0.25, "VALUE20": 0.25, "MOMENTUM30": 0.25, "LOWVOL30": 0.25},
-    "core + quality + low-vol": {"NIFTY50": 0.4, "QUALITY30": 0.3, "LOWVOL30": 0.3},
+    "plan without momentum (longer history)": {"NIFTY50": 0.30, "NEXT50": 0.15, "QUALITY30": 0.25,
+                                               "VALUE20": 0.10, "MIDCAP150": 0.10, "LOWVOL30": 0.10},
+    "factor mix (quality + value + low-vol)": {"QUALITY30": 1 / 3, "VALUE20": 1 / 3, "LOWVOL30": 1 / 3},
     "NIFTY 50 + Next 50 (70/30)": {"NIFTY50": 0.7, "NEXT50": 0.3},
+    "long: NIFTY 50 + Next 50 (70/30)": {"NIFTY50_LONG": 0.7, "NEXT50_LONG": 0.3},
 }
 
-BASE = "https://www.niftyindices.com"
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
+SKIP = ("idcw", "dividend", "regular", "fof", "fund of fund", "bonus", "payout", "sdl", "gilt", "debt", "alpha low")
 
 
 # ---------------------------------------------------------------- fetching
 
-def opener():
-    jar = http.cookiejar.CookieJar()
-    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-    op.addheaders = [("User-Agent", UA), ("Accept-Language", "en-US,en;q=0.9")]
-    try:
-        op.open(BASE + "/reports/historical-data", timeout=30).read()
-    except Exception as e:  # cookies are nice to have, not required
-        print("warm-up failed: %s" % e, file=sys.stderr)
-    return op
-
-
-def post(op, path, cinfo, tries=4):
-    body = json.dumps({"cinfo": json.dumps(cinfo).replace('"', "'")}).encode()
+def get(url, tries=4):
     for i in range(tries):
         try:
-            req = urllib.request.Request(BASE + path, data=body, method="POST", headers={
-                "Content-Type": "application/json; charset=UTF-8", "Accept": "application/json, text/javascript, */*",
-                "X-Requested-With": "XMLHttpRequest", "Origin": BASE, "Referer": BASE + "/reports/historical-data"})
-            with op.open(req, timeout=60) as r:
-                raw = r.read().decode("utf-8", "replace")
-            d = json.loads(raw).get("d", "[]")
-            return json.loads(d) if isinstance(d, str) else d
-        except Exception as e:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r:
+                return r.read()
+        except Exception:
             if i == tries - 1:
                 raise
-            print("  retry %s (%s)" % (path, e), file=sys.stderr)
             time.sleep(3 * (i + 1))
 
 
-def parse_date(s):
-    s = s.strip()
-    for f in ("%d %b %Y", "%d-%b-%Y", "%d-%m-%Y", "%Y-%m-%d", "%d %B %Y"):
-        try:
-            return dt.datetime.strptime(s, f).date()
-        except ValueError:
-            pass
-    raise ValueError("date? %r" % s)
-
-
-def rows_to_series(rows, want):
-    """Pull (date, value) pairs out of niftyindices rows whatever the key names are."""
+def nav_history(code):
+    data = json.loads(get("https://api.mfapi.in/mf/%s" % code))
     out = {}
-    for r in rows:
-        dkey = next((k for k in r if "date" in k.lower()), None)
-        vkey = next((k for k in r if want in k.lower().replace(" ", "")), None)
-        if not dkey or not vkey:
+    for r in data.get("data") or []:
+        try:
+            v = float(r["nav"])
+        except (KeyError, ValueError):
+            continue
+        if v > 0:
+            out[dt.datetime.strptime(r["date"], "%d-%m-%Y").date()] = v
+    return data.get("meta", {}).get("scheme_name", ""), out
+
+
+def pick_fund(words):
+    """The oldest fund whose name has every search word, in a growth/direct or ETF form, with steady daily NAVs."""
+    found = json.loads(get("https://api.mfapi.in/mf/search?q=" + urllib.parse.quote(words)))
+    best = None
+    for x in found:
+        name = x["schemeName"].lower()
+        if any(w not in name for w in words.split()) or any(s in name for s in SKIP):
+            continue
+        if "etf" not in name and not ("direct" in name and "growth" in name):
             continue
         try:
-            v = float(str(r[vkey]).replace(",", ""))
-            out[parse_date(str(r[dkey]))] = v
-        except ValueError:
+            full, nav = nav_history(x["schemeCode"])
+        except Exception as e:
+            print("  %s: %s" % (x["schemeCode"], e), file=sys.stderr)
             continue
+        days = sorted(nav)
+        if len(days) < 500 or (dt.date.today() - days[-1]).days > 10:
+            continue
+        span = (days[-1] - days[0]).days / 365.25
+        if len(days) / span < 200:  # gappy NAV history (some ETFs publish rarely)
+            continue
+        if best is None or days[0] < best[2][0]:
+            best = (x["schemeCode"], full, days, nav)
+        time.sleep(0.3)
+    return best
+
+
+def yahoo(ticker):
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=1d&range=max" % urllib.parse.quote(ticker)
+    res = json.loads(get(url))["chart"]["result"][0]
+    closes = res["indicators"]["quote"][0]["close"]
+    out = {}
+    for t, c in zip(res.get("timestamp") or [], closes):
+        if c:
+            out[dt.datetime.fromtimestamp(t, IST).date()] = float(c)
     return out
+
+
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+
+
+def save(dirpath, fname, series, kind, source):
+    days = sorted(series)
+    with open(os.path.join(dirpath, fname + ".csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["date", "value", "kind", "source"])
+        for d in days:
+            w.writerow([d.isoformat(), series[d], kind, source])
+    print("%-14s %-5s %5d days %s to %s  %s" % (fname, kind, len(days), days[0], days[-1], source))
 
 
 def fetch(dirpath, start_year, end):
     os.makedirs(dirpath, exist_ok=True)
-    op = opener()
     ok = 0
-    for fname, (name, _, _) in INDICES.items():
-        series, kind = {}, "TRI"
-        for y in range(start_year, end.year + 1):
-            a, b = dt.date(y, 1, 1), min(dt.date(y, 12, 31), end)
-            info = {"name": name, "startDate": a.strftime("%d-%b-%Y"), "endDate": b.strftime("%d-%b-%Y"),
-                    "indexName": name}
-            try:
-                rows = post(op, "/Backpage.aspx/getTotalReturnIndexString", info)
-            except Exception as e:
-                print("  %s %d TRI failed: %s" % (fname, y, e), file=sys.stderr)
-                rows = []
-            if rows and not series:
-                print("  %s first row keys: %s" % (fname, list(rows[0].keys())))
-            series.update(rows_to_series(rows, "totalreturn") or rows_to_series(rows, "tri"))
-            time.sleep(0.4)
-        if len(series) < 250:  # no total-return history: fall back to the price index
-            kind = "PRICE"
-            for y in range(start_year, end.year + 1):
-                a, b = dt.date(y, 1, 1), min(dt.date(y, 12, 31), end)
-                info = {"name": name, "startDate": a.strftime("%d-%b-%Y"), "endDate": b.strftime("%d-%b-%Y")}
-                try:
-                    rows = post(op, "/Backpage.aspx/getHistoricaldatatabletoString", info)
-                except Exception as e:
-                    print("  %s %d price failed: %s" % (fname, y, e), file=sys.stderr)
-                    rows = []
-                series.update(rows_to_series(rows, "close"))
-                time.sleep(0.4)
-        if not series:
-            print("%-11s NO DATA" % fname)
+    for fname, (words, _) in FUNDS.items():
+        try:
+            best = pick_fund(words)
+        except Exception as e:
+            print("%-14s search failed: %s" % (fname, e))
             continue
+        if not best:
+            print("%-14s NO FUND FOUND" % fname)
+            continue
+        code, full, days, nav = best
+        save(dirpath, fname, nav, "NAV", "%s %s" % (code, full))
         ok += 1
-        days = sorted(series)
-        with open(os.path.join(dirpath, fname + ".csv"), "w", newline="") as f:
-            w = csv.writer(f)
-            w.writerow(["date", "value", "kind"])
-            for d in days:
-                w.writerow([d.isoformat(), series[d], kind])
-        print("%-11s %s %5d days %s to %s" % (fname, kind, len(days), days[0], days[-1]))
+    for fname, ticker in YAHOO.items():
+        try:
+            s = {d: v for d, v in yahoo(ticker).items() if d.year >= start_year}
+            save(dirpath, fname, s, "PRICE", "Yahoo " + ticker)
+            ok += 1
+        except Exception as e:
+            print("%-14s Yahoo %s failed: %s" % (fname, ticker, e))
     return ok
 
 
 # ---------------------------------------------------------------- analysis
 
 def load(dirpath):
-    data, kinds = {}, {}
+    data, kinds, sources = {}, {}, {}
     for fname in INDICES:
         p = os.path.join(dirpath, fname + ".csv")
         if not os.path.exists(p):
@@ -174,7 +186,8 @@ def load(dirpath):
             rows = list(csv.DictReader(f))
         data[fname] = {dt.date.fromisoformat(r["date"]): float(r["value"]) for r in rows if float(r["value"]) > 0}
         kinds[fname] = rows[0]["kind"] if rows else "?"
-    return data, kinds
+        sources[fname] = rows[0].get("source", "") if rows else ""
+    return data, kinds, sources
 
 
 def daily_returns(series, cost):
@@ -272,26 +285,29 @@ def pct(x):
 
 
 def report(dirpath, live_from, out_json):
-    data, kinds = load(dirpath)
-    if "NIFTY50" not in data:
+    data, kinds, sources = load(dirpath)
+    if "NIFTY50" not in data and "NIFTY50_LONG" not in data:
         sys.exit("NIFTY50.csv missing: run --fetch first")
     rets = {k: daily_returns(v, INDICES[k][1]) for k, v in data.items()}
     result = {"kinds": kinds, "series": {}, "blends": {}}
 
-    print("Data (TRI = total return incl. dividends; PRICE = no dividends):")
+    print("Data (NAV = real fund, after its costs, dividends reinvested; PRICE = index level, no dividends):")
     for k, v in data.items():
         ds = sorted(v)
-        print("  %-11s %-5s %s to %s  launched ~%d" % (k, kinds[k], ds[0], ds[-1], INDICES[k][2]))
+        print("  %-14s %-5s %s to %s  %s" % (k, kinds[k], ds[0], ds[-1], sources.get(k, "")))
 
     def evaluate(label, weights):
         if any(k not in rets for k in weights):
             print("\n%s: skipped (missing %s)" % (label, [k for k in weights if k not in rets]))
             return None
-        common = sorted(set.intersection(*[set(rets[k]) for k in list(weights) + ["NIFTY50"]]))
+        bench = "NIFTY50_LONG" if any(k.endswith("_LONG") for k in weights) else "NIFTY50"
+        if bench not in rets:
+            return None
+        common = sorted(set.intersection(*[set(rets[k]) for k in list(weights) + [bench]]))
         if len(common) < 500:
             return None
         cur = blend_curve(rets, weights, common)
-        ben = blend_curve(rets, {"NIFTY50": 1.0}, common)
+        ben = blend_curve(rets, {bench: 1.0}, common)
         yrs = (common[-1] - common[0]).days / 365.25
         r = {"from": common[0].isoformat(), "to": common[-1].isoformat(),
              "cagr": cagr(1, cur[common[-1]], yrs), "nifty_cagr": cagr(1, ben[common[-1]], yrs)}
@@ -313,7 +329,7 @@ def report(dirpath, live_from, out_json):
             r["live"] = {"from": live[0].isoformat(), "cagr": cagr(cur[live[0]], cur[live[-1]], ly),
                          "nifty_cagr": cagr(ben[live[0]], ben[live[-1]], ly)}
             r["live"]["max_dd"], _ = drawdown(cur, live)
-        print("\n%s  (%s to %s, %.1f years)" % (label, r["from"], r["to"], yrs))
+        print("\n%s  (%s to %s, %.1f years; benchmark %s)" % (label, r["from"], r["to"], yrs, bench))
         print("  CAGR %s vs NIFTY 50 %s | worst drop %s (NIFTY %s) | longest under water %.1f years" % (
             pct(r["cagr"]), pct(r["nifty_cagr"]), pct(r["max_dd"]), pct(r["nifty_max_dd"]), r["underwater_yrs"]))
         for n in (3, 5, 7):
@@ -344,7 +360,7 @@ def main(argv=None):
     ap.add_argument("--dir", default="data/idx")
     ap.add_argument("--fetch", action="store_true", help="download index history first")
     ap.add_argument("--start-year", type=int, default=2005)
-    ap.add_argument("--live-from", default="2021-01-01", help="start of the period when every index was live")
+    ap.add_argument("--live-from", default="2021-04-01", help="start of the period when every fund existed")
     ap.add_argument("--json")
     a = ap.parse_args(argv)
     if a.fetch:
