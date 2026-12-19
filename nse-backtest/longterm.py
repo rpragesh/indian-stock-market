@@ -124,7 +124,7 @@ def pick_fund(queries):
         if len(days) < 500 or (dt.date.today() - days[-1]).days > 10:
             continue
         span = (days[-1] - days[0]).days / 365.25
-        if len(days) / span < 200:  # gappy NAV history (some ETFs publish rarely)
+        if len(days) / span < 100:  # too gappy (some ETFs publish rarely); smaller gaps are carried forward
             continue
         if best is None or days[0] < best[2][0]:
             best = (x["schemeCode"], full, days, nav)
@@ -200,11 +200,26 @@ def load(dirpath):
     return data, kinds, sources
 
 
-def daily_returns(series, cost):
-    """Daily returns after a yearly fund cost spread over trading days."""
-    days = sorted(series)
+SPLIT = 0.25  # a one-day move beyond 25% is an ETF unit split or bad print, not a market move (NSE bands are 10-20%)
+
+
+def daily_returns(series, cost, cal, label=""):
+    """Returns on the calendar `cal` (NAV carried forward over days a fund didn't publish), after a yearly cost."""
     drag = cost / 248.0
-    return {days[i]: series[days[i]] / series[days[i - 1]] - 1 - drag for i in range(1, len(days))}
+    known = sorted(series)
+    out, j, prev = {}, 0, None
+    for d in cal:
+        while j < len(known) and known[j] <= d:
+            j += 1
+        v = series[known[j - 1]] if j else None
+        if v is not None and prev is not None:
+            r = v / prev - 1
+            if abs(r) > SPLIT:
+                print("  %s %s: %+.0f%% one-day jump treated as a unit split" % (label, d, 100 * r))
+                r = 0.0
+            out[d] = r - drag
+        prev = v if v is not None else prev
+    return out
 
 
 def blend_curve(rets, weights, days):
@@ -298,7 +313,7 @@ def report(dirpath, live_from, out_json):
     data, kinds, sources = load(dirpath)
     if "NIFTY50" not in data and "NIFTY50_LONG" not in data:
         sys.exit("NIFTY50.csv missing: run --fetch first")
-    rets = {k: daily_returns(v, INDICES[k][1]) for k, v in data.items()}
+    first = {k: min(v) for k, v in data.items()}
     result = {"kinds": kinds, "series": {}, "blends": {}}
 
     print("Data (NAV = real fund, after its costs, dividends reinvested; PRICE = index level, no dividends):")
@@ -307,17 +322,23 @@ def report(dirpath, live_from, out_json):
         print("  %-14s %-5s %s to %s  %s" % (k, kinds[k], ds[0], ds[-1], sources.get(k, "")))
 
     def evaluate(label, weights):
-        if any(k not in rets for k in weights):
-            print("\n%s: skipped (missing %s)" % (label, [k for k in weights if k not in rets]))
+        if any(k not in data for k in weights):
+            print("\n%s: skipped (missing %s)" % (label, [k for k in weights if k not in data]))
             return None
         bench = "NIFTY50_LONG" if any(k.endswith("_LONG") for k in weights) else "NIFTY50"
-        if bench not in rets:
+        if bench not in data:
             return None
-        common = sorted(set.intersection(*[set(rets[k]) for k in list(weights) + [bench]]))
+        start = max(first[k] for k in list(weights) + [bench])
+        cal = sorted(d for d in data[bench] if d >= start)
+        keys = set(weights) | {bench}
+        rets = {k: daily_returns(data[k], INDICES[k][1], cal, k) for k in keys}
+        common = cal[1:]
         if len(common) < 500:
             return None
         cur = blend_curve(rets, weights, common)
         ben = blend_curve(rets, {bench: 1.0}, common)
+        cur[cal[0]] = ben[cal[0]] = 1.0
+        common = cal
         yrs = (common[-1] - common[0]).days / 365.25
         r = {"from": common[0].isoformat(), "to": common[-1].isoformat(),
              "cagr": cagr(1, cur[common[-1]], yrs), "nifty_cagr": cagr(1, ben[common[-1]], yrs)}
