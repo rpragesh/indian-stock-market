@@ -2,6 +2,8 @@ name: longterm-paper
 # Prices the long-term paper portfolio (Yahoo closes). Paper only: no orders, no secrets.
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "30 10 * * 5"  # Fridays 16:00 IST, after the close
   push:
     branches: [claude/project-thread-vi03xl]
     paths: [".github/workflows/longterm-paper.yml", "paper-longterm/**"]
