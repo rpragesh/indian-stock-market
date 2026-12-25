@@ -83,6 +83,18 @@ F&O charges and lot sizes (NIFTY 65, BANKNIFTY 30). Option prices are
 Black-Scholes on India VIX in market time, not real quotes. GitHub Actions
 runs it as `fno.yml`.
 
+## 5. A momentum portfolio
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/momentum.py" --dir data/1d --top 10 --lookback 12 --capital 50000
+```
+
+Holds the top 10 (or `--top`) stocks by 12-1 month return, rebalanced monthly
+at the next open, with real delivery charges on each position's size. It is
+compared with NIFTY and with all the stocks held equally, which is the
+survivorship check. `--filter nifty` goes to cash when NIFTY is below its
+200-day average.
+
 A backtest describes the past, not the future. Change rules between test
 runs, never to fit the test period. Not financial advice.
 
