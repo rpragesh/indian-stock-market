@@ -1,0 +1,27 @@
+name: longterm-report
+# Downloads index fund NAVs (mfapi.in) and NIFTY history (Yahoo) and runs the long-term blend report. Analysis only: no orders, no secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-vi03xl]
+    paths: [".github/workflows/longterm.yml", "nse-backtest/longterm.py"]
+jobs:
+  longterm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Long-term report
+        run: |
+          mkdir -p out
+          python3 nse-backtest/longterm.py --fetch --dir data/idx --json out/longterm.json | tee out/longterm.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: longterm-report
+          path: |
+            out/
+            data/idx/
+          retention-days: 30

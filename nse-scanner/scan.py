@@ -25,7 +25,7 @@ import setups as S  # noqa: E402
 from nselib import market  # noqa: E402
 
 RANK = {"triggered": 0, "forming": 1, "stale": 2, "failed": 3}
-SETUP_RANK = {"orb": 0, "flag": 1, "bounce": 2, "bear_trap": 3, "ob": 4}
+SETUP_RANK = {"orb": 0, "orb5": 0, "flag": 1, "bounce": 2, "bear_trap": 3, "ob": 4}
 
 
 def symbol_of(path):
